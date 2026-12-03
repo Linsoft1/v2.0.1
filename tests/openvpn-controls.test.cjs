@@ -13,9 +13,23 @@ function createHarness() {
   const handlers = new Map();
   const processes = [];
   const messages = [];
+  const mockWindow = { __guest: false };
+  const mockSender = {};
+  const mockBrowserWindow = { fromWebContents: () => mockWindow };
+  const mockEvent = { sender: mockSender };
+  const mockRequire = (id) => {
+    if (id === 'node:fs') {
+      return {
+        realpathSync: (p) => p,
+        statSync: (p) => ({ isFile: () => true }),
+      };
+    }
+    return require(id);
+  };
   const context = {
-    require,
+    require: mockRequire,
     console,
+    BrowserWindow: mockBrowserWindow,
     openVpnProcess: null,
     openVpnProfile: '',
     openVpnStatus: { status: 'disconnected', message: '' },
@@ -39,8 +53,8 @@ function createHarness() {
   vm.runInNewContext(source.slice(start, end), context, { filename: 'main.cjs' });
   return {
     context, processes, messages,
-    connect: (profile = 'controlled-profile.ovpn') => handlers.get('openvpn-connect')({}, profile),
-    disconnect: () => handlers.get('openvpn-disconnect')()
+    connect: (profile = 'controlled-profile.ovpn') => handlers.get('openvpn-connect')(mockEvent, profile),
+    disconnect: () => handlers.get('openvpn-disconnect')(mockEvent)
   };
 }
 
