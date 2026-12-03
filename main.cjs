@@ -468,7 +468,12 @@ const browserPreferences = {
   spellcheckLanguages: null,
   clearExit: false,
   autoUpdateCheck: true,
-  autoUsbCamera: false
+  autoUsbCamera: false,
+  httpsOnly: false,
+  fingerprintProtection: true,
+  privacyDashboard: true,
+  readerMode: false,
+  darkModeWebsites: false
 };
 let clearingExitData = false;
 
@@ -547,6 +552,7 @@ let adBlockHostsCount = {};
 let allowlistedHosts = new Set();
 let dynamicAdHosts = new Set();
 let adBlockSaveTimer = null;
+let privacyStats = { trackersBlocked: 0, fingerprintAttempts: 0, httpsUpgrades: 0, cookiesBlocked: 0, updatedAt: Date.now() };
 function isYoutubeCoreHost(hostname) {
   const host = String(hostname || '').toLowerCase();
   return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtubei.googleapis.com' || host.endsWith('.googlevideo.com') || host.endsWith('.ytimg.com') || host.endsWith('.ggpht.com');
@@ -623,6 +629,7 @@ function isBlockedAdRequest(url, details = {}) {
     if (blocked) {
       adBlockCount += 1;
       adBlockHostsCount[parsed.hostname] = (Number(adBlockHostsCount[parsed.hostname]) || 0) + 1;
+      if (trackerBlocked) privacyStats.trackersBlocked += 1;
       if (adBlockCount % 50 === 0) saveAdBlockLearning();
     }
     return blocked;
@@ -685,9 +692,10 @@ function isPdfDocumentUrl(value) {
   } catch { return false; }
 }
 
-function supportedNavigationUrl(value) {
+function supportedNavigationUrl(value, httpsOnly = false) {
   try {
     const parsed = new URL(String(value));
+    if (httpsOnly && parsed.protocol === 'http:') return false;
     if (parsed.protocol === 'http:') return Boolean(parsed.hostname);
     if (parsed.protocol === 'https:') return Boolean(parsed.hostname);
     if (parsed.protocol !== 'file:') return false;
@@ -879,7 +887,7 @@ function configureNativeTabContents(window, tabId, contents) {
     window.webContents.send('webview-context-menu', menuData);
   });
   contents.setUserAgent(browserUserAgent);
-  contents.on('will-navigate', (event, url) => { if (!supportedNavigationUrl(url)) event.preventDefault(); });
+  contents.on('will-navigate', (event, url) => { if (!supportedNavigationUrl(url, browserPreferences.httpsOnly)) event.preventDefault(); });
   contents.setWindowOpenHandler(({ url, disposition }) => {
     if (!supportedWebUrl(url)) return { action: 'deny' };
     window.webContents.send(disposition === 'new-window' ? 'open-link-in-window' : 'open-link-in-tab', url);
@@ -1086,6 +1094,19 @@ ipcMain.handle('set-browser-preferences', (event, preferences) => {
   }
   if (enablingAutoUpdates && autoUpdater && canAutoCheckForUpdates({ isPackaged: isPackagedBuild, platform: process.platform, enabled: browserPreferences.autoUpdateCheck, status: updateState.status })) autoUpdater.checkForUpdates().catch(() => {});
   return { ok: true };
+});
+ipcMain.handle('privacy-stats', () => {
+  return { ok: true, stats: { ...privacyStats, updatedAt: Date.now() } };
+});
+ipcMain.handle('privacy-reset-stats', () => {
+  privacyStats = { trackersBlocked: 0, fingerprintAttempts: 0, httpsUpgrades: 0, cookiesBlocked: 0, updatedAt: Date.now() };
+  return { ok: true };
+});
+ipcMain.handle('https-only-status', () => {
+  return { ok: true, httpsOnly: browserPreferences.httpsOnly };
+});
+ipcMain.handle('fingerprint-protection-status', () => {
+  return { ok: true, enabled: browserPreferences.fingerprintProtection };
 });
 ipcMain.handle('site-permission-list', (event) => {
   if (isGuestWebContents(event.sender)) return [];
