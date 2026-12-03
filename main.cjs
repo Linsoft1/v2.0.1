@@ -623,7 +623,7 @@ function isBlockedAdRequest(url, details = {}) {
     if (blocked) {
       adBlockCount += 1;
       adBlockHostsCount[parsed.hostname] = (Number(adBlockHostsCount[parsed.hostname]) || 0) + 1;
-      if (adBlockCount % 10 === 0) saveAdBlockLearning();
+      if (adBlockCount % 50 === 0) saveAdBlockLearning();
     }
     return blocked;
   } catch {
@@ -2289,18 +2289,25 @@ ipcMain.handle('tor-start-hosting', async (event, folder) => {
   if (folderStr.length > 1000) return { ok: false, message: 'Cesta je príliš dlhá.' };
   if (folderStr.includes('..')) return { ok: false, message: 'Cesta nesmie obsahovať "..".' };
   const root = path.resolve(folderStr);
+  let realPath;
+  try {
+    const fs = require('node:fs');
+    realPath = fs.realpathSync(root);
+  } catch (error) {
+    return { ok: false, message: 'Priečinok nie je dostupný alebo je chybne nakonfigurovaný.' };
+  }
   const warning = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender) || undefined, {
     type: 'warning',
     title: 'Verejný Tor hosting',
     message: 'Obsah vybraného priečinka bude dostupný každému, kto pozná onion adresu.',
-    detail: `Zdieľaný priečinok: ${root}\n\nNezdieľaj priečinky s osobnými alebo citlivými súbormi.`,
+    detail: `Zdieľaný priečinok: ${realPath}\n\nNezdieľaj priečinky s osobnými alebo citlivými súbormi.`,
     buttons: ['Zrušiť', 'Zverejniť web'],
     defaultId: 0,
     cancelId: 0,
     noLink: true
   });
   if (warning.response !== 1) return { ok: false, cancelled: true, ...torState };
-  return startTorHosting(root);
+  return startTorHosting(realPath);
 });
 ipcMain.handle('tor-stop-hosting', () => stopTorHosting());
 ipcMain.handle('tor-enable-proxy', () => enableTorProxy());
