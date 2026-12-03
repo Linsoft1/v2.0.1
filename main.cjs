@@ -1492,7 +1492,7 @@ async function enableTorProxyInternal() {
     fs.mkdirSync(dataDir, { recursive: true });
     try { fs.unlinkSync(path.join(dataDir, 'lock')); } catch {}
     const configPath = path.join(proxyDir, 'torrc');
-    const torDataPath = dataDir.replace(/\\/g, '/');
+    const torDataPath = dataDir.replace(/\\/g, '/').replace(/"/g, '\\"');
     fs.writeFileSync(configPath, `DataDirectory "${torDataPath}"\nSocksPort 127.0.0.1:9150\n`, 'utf8');
     const launched = launchTorProcess(executable, ['-f', configPath]);
     torProxyProcess = launched.child;
@@ -1608,8 +1608,8 @@ async function startTorHosting(folder) {
     await new Promise((resolve, reject) => { torServer.once('error', reject); torServer.listen(0, '127.0.0.1', resolve); });
     const port = torServer.address().port;
     const configPath = path.join(hostDir, 'torrc');
-    const torHostDataPath = hostingDataDir.replace(/\\/g, '/');
-    const torServicePath = serviceDir.replace(/\\/g, '/');
+    const torHostDataPath = hostingDataDir.replace(/\\/g, '/').replace(/"/g, '\\"');
+    const torServicePath = serviceDir.replace(/\\/g, '/').replace(/"/g, '\\"');
     fs.writeFileSync(configPath, `DataDirectory "${torHostDataPath}"\nSocksPort 127.0.0.1:9151\nHiddenServiceDir "${torServicePath}"\nHiddenServicePort 80 127.0.0.1:${port}\n`, 'utf8');
     publishTorState({ status: 'starting', onion: '', folder: root, message: 'Tor sa pripája...' });
     const launched = launchTorProcess(executable, ['-f', configPath]);
@@ -1710,7 +1710,7 @@ async function waitForTorChatClient(signal) {
     require('node:fs').mkdirSync(dataDir, { recursive: true });
     try { require('node:fs').unlinkSync(path.join(dataDir, 'lock')); } catch {}
     const configPath = path.join(clientDir, 'torrc');
-    require('node:fs').writeFileSync(configPath, `DataDirectory "${dataDir.replace(/\\/g, '/')}"\nSocksPort 127.0.0.1:${torChatClientSocksPort}\n`, 'utf8');
+    require('node:fs').writeFileSync(configPath, `DataDirectory "${dataDir.replace(/\\/g, '/').replace(/"/g, '\\"')}"\nSocksPort 127.0.0.1:${torChatClientSocksPort}\n`, 'utf8');
     const launched = launchTorProcess(executable, ['-f', configPath]);
     torChatProcess = launched.child;
     torChatReadyPromise = launched.ready;
@@ -1749,7 +1749,7 @@ async function startTorChatHostInternal() {
     await new Promise((resolve, reject) => { torChatServer.once('error', reject); torChatServer.listen(0, '127.0.0.1', resolve); });
     const localPort = torChatServer.address().port;
     const configPath = path.join(chatDir, 'torrc');
-    require('node:fs').writeFileSync(configPath, `DataDirectory "${dataDir.replace(/\\/g, '/')}"\nSocksPort 127.0.0.1:${torChatHostSocksPort}\nHiddenServiceDir "${serviceDir.replace(/\\/g, '/')}"\nHiddenServicePort 80 127.0.0.1:${localPort}\n`, 'utf8');
+    require('node:fs').writeFileSync(configPath, `DataDirectory "${dataDir.replace(/\\/g, '/').replace(/"/g, '\\"')}"\nSocksPort 127.0.0.1:${torChatHostSocksPort}\nHiddenServiceDir "${serviceDir.replace(/\\/g, '/').replace(/"/g, '\\"')}"\nHiddenServicePort 80 127.0.0.1:${localPort}\n`, 'utf8');
     const launched = launchTorProcess(executable, ['-f', configPath]);
     const child = launched.child;
     torChatProcess = child;
