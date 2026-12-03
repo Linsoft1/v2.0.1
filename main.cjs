@@ -1043,7 +1043,11 @@ function configuredDownloadFolder() {
   return app.getPath(folderName);
 }
 
-ipcMain.on('open-downloads', () => shell.openPath(configuredDownloadFolder()));
+ipcMain.on('open-downloads', (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.__guest === true) return;
+  shell.openPath(configuredDownloadFolder());
+});
 ipcMain.handle('select-download-folder', async (event) => {
   const parentWindow = BrowserWindow.fromWebContents(event.sender) || undefined;
   const result = await dialog.showOpenDialog(parentWindow, { title: 'Vybrať priečinok na sťahovanie', properties: ['openDirectory', 'createDirectory'] });
@@ -1553,7 +1557,7 @@ async function disableTorProxy() {
   return { ok: true, ...torState };
 }
 
-async function startTorHosting(folder) {
+async function startTorHostingInternal(folder) {
   const fs = require('node:fs');
   const requestedFolder = String(folder || '').trim();
   if (!requestedFolder) return { ok: false, message: 'Najprv vyber priečinok pre hosting.' };
@@ -2280,7 +2284,11 @@ ipcMain.handle('tor-select-folder', async (event) => {
   return result.canceled ? '' : result.filePaths[0];
 });
 ipcMain.handle('tor-start-hosting', async (event, folder) => {
-  const root = path.resolve(String(folder || ''));
+  const folderStr = String(folder || '').trim();
+  if (!folderStr) return { ok: false, message: 'Priečinok nie je zadaný.' };
+  if (folderStr.length > 1000) return { ok: false, message: 'Cesta je príliš dlhá.' };
+  if (folderStr.includes('..')) return { ok: false, message: 'Cesta nesmie obsahovať "..".' };
+  const root = path.resolve(folderStr);
   const warning = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender) || undefined, {
     type: 'warning',
     title: 'Verejný Tor hosting',
@@ -2292,7 +2300,7 @@ ipcMain.handle('tor-start-hosting', async (event, folder) => {
     noLink: true
   });
   if (warning.response !== 1) return { ok: false, cancelled: true, ...torState };
-  return startTorHosting(folder);
+  return startTorHosting(root);
 });
 ipcMain.handle('tor-stop-hosting', () => stopTorHosting());
 ipcMain.handle('tor-enable-proxy', () => enableTorProxy());
@@ -2433,20 +2441,27 @@ ipcMain.handle('openvpn-select-profile', async () => {
   return result.canceled ? '' : result.filePaths[0];
 });
 ipcMain.on('openvpn-connect', (_event, profile) => {
+  const window = BrowserWindow.fromWebContents(_event.sender);
+  if (!window || window.__guest === true) return;
   if (openVpnProcess) return;
   if (!profile) return sendVpnStatus('error', 'Vyber najprv .ovpn profil.');
+  const fs = require('node:fs');
+  const profileStr = String(profile).trim();
+  if (!/\.ovpn$/i.test(profileStr)) return sendVpnStatus('error', 'Profil musí byť .ovpn súbor.');
   try {
-    const fs = require('node:fs');
-    if (openVpnExecutable() === 'openvpn.exe') {
-      return sendVpnStatus('error', 'OpenVPN klient sa nenašiel. Server môže byť nainštalovaný, ale na pripojenie je potrebný aj klientsky openvpn.exe a .ovpn profil.');
-    }
+    const realPath = fs.realpathSync(profileStr);
+    const stats = fs.statSync(realPath);
+    if (!stats.isFile()) return sendVpnStatus('error', 'Profil musí byť súbor.');
   } catch {
-    return sendVpnStatus('error', 'OpenVPN klient sa nenašiel. Skontroluj openvpn.exe a klientsky .ovpn profil.');
+    return sendVpnStatus('error', 'Profil neexistuje alebo nie je dostupný.');
   }
-  openVpnProfile = profile;
+  if (openVpnExecutable() === 'openvpn.exe') {
+    return sendVpnStatus('error', 'OpenVPN klient sa nenašiel. Server môže byť nainštalovaný, ale na pripojenie je potrebný aj klientsky openvpn.exe a .ovpn profil.');
+  }
+  openVpnProfile = profileStr;
   sendVpnStatus('connecting', 'OpenVPN sa pripája...');
   try {
-    openVpnProcess = spawn(openVpnExecutable(), ['--config', profile], { windowsHide: true });
+    openVpnProcess = spawn(openVpnExecutable(), ['--config', profileStr], { windowsHide: true });
     const process = openVpnProcess;
     process.stdout.on('data', (data) => { if (openVpnProcess === process && openVpnStatus.status !== 'disconnecting' && /Initialization Sequence Completed/i.test(String(data))) sendVpnStatus('connected', 'VPN je pripojená.'); });
     process.stderr.on('data', (data) => { const text = String(data).trim(); if (openVpnProcess === process && text) sendVpnStatus('log', text.slice(-240)); });
@@ -2594,7 +2609,21 @@ app.whenReady().then(() => {
     const stem = extension ? rawName.slice(0, -extension.length) : rawName;
     let downloadPath = path.join(folder, rawName);
     let suffix = 1;
-    while (require('node:fs').existsSync(downloadPath)) downloadPath = path.join(folder, `${stem} (${suffix++})${extension}`);
+    const fs = require('node:fs');
+    while (true) {
+      try {
+        const fd = fs.openSync(downloadPath, 'wx');
+        fs.closeSync(fd);
+        fs.unlinkSync(downloadPath);
+        break;
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          downloadPath = path.join(folder, `${stem} (${suffix++})${extension}`);
+        } else {
+          throw error;
+        }
+      }
+    }
     if (browserPreferences.askDownload) {
       const parentWindow = BrowserWindow.fromWebContents(webContents) || undefined;
       const result = await dialog.showSaveDialog(parentWindow, { defaultPath: downloadPath, title: 'Uložiť stiahnutý súbor' });
