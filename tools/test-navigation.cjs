@@ -170,6 +170,9 @@ async function testEngine(nativeTabs, port) {
     await evaluate(`document.querySelector('#toolbarToolsToggle').click()`);
     assert.equal(await evaluate(`document.querySelector('#toolbarToolsToggle').getAttribute('aria-label')`), 'Zobraziť nástroje');
     assert.equal(await evaluate('isNativeTabs'), nativeTabs);
+    assert.equal(await evaluate(`isRestorableTabUrl('https://vop.sundaysky.com/sync/dmp?redirect=https%3A%2F%2Fsync.rbstsystems.live%2Fpsync')`), false);
+    assert.equal(await evaluate(`isRestorableTabUrl('https://sync.rbstsystems.live/psync?t=d')`), false);
+    assert.equal(await evaluate(`isRestorableTabUrl('https://example.com/')`), true);
     await evaluate(`document.querySelector('.managed-tab.active').dispatchEvent(new MouseEvent('mouseenter'));`);
     await waitFor(() => evaluate(`!document.querySelector('#tabPreview').hidden && document.querySelector('.tab-preview-image').src.startsWith('data:image/svg+xml') && document.querySelector('.tab-preview-image').naturalWidth === 320`));
     assert.equal(await evaluate(`document.querySelector('#tabPreview').dataset.previewState`), 'ready');
@@ -600,6 +603,20 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-history')).length`), 1);
     await evaluate(`window.uiWeatherBackup=localStorage.getItem('linsoft-weather-location'); localStorage.removeItem('linsoft-weather-location'); window.weatherTestFail=false; window.weatherLocationCalls=0; window.weatherTestFetch=window.fetch; window.fetch=async (input)=>{const url=String(input); if(url.startsWith('https://api.open-meteo.com/')) {if(!url.includes('latitude=48.15')||!url.includes('longitude=17.11'))throw new Error('Incorrect rounded weather coordinates');if(weatherTestFail)throw new Error('offline test');return {ok:true,json:async()=>({current:{temperature_2m:18,apparent_temperature:17,relative_humidity_2m:62,is_day:1,wind_speed_10m:9,weather_code:2},daily:{temperature_2m_max:[21],temperature_2m_min:[12]}})};} throw new Error('Unexpected weather test URL');}; Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){weatherLocationCalls++;success({coords:{latitude:48.1486,longitude:17.1077}});}}}); startPage();`);
     assert.equal(await evaluate(`document.querySelectorAll('.tab-surface:not(.inactive-surface) [data-start-shortcut], .tab-surface:not(.inactive-surface) .recent-sites').length`), 0);
+    assert.equal(await evaluate(`document.querySelectorAll('.tab-surface:not(.inactive-surface) .start-wallpaper-option').length`), 4);
+    await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-toggle').click();`);
+    assert.equal(await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-panel').hidden`), false);
+    await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) [data-start-wallpaper-preset="ocean"]').click();`);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-start-wallpaper')).preset`), 'ocean');
+    await evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=32;canvas.height=20;const context=canvas.getContext('2d');context.fillStyle='#248';context.fillRect(0,0,32,20);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));const transfer=new DataTransfer();transfer.items.add(new File([blob],'wallpaper.png',{type:'image/png'}));const input=document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-file');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await waitFor(() => evaluate(`JSON.parse(localStorage.getItem('linsoft-start-wallpaper')||'{}').preset==='custom'`));
+    assert.equal(await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-layer').style.backgroundImage.includes('data:image/jpeg;base64,')`), true);
+    await evaluate(`startPage();`);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-start-wallpaper')).preset`), 'custom');
+    assert.equal(await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-layer').style.backgroundImage.includes('data:image/jpeg;base64,')`), true);
+    await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-toggle').click();document.querySelector('.tab-surface:not(.inactive-surface) .start-wallpaper-reset').click();`);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-start-wallpaper')).preset`), 'aurora');
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-start-wallpaper')).image`), '');
     assert.match(await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .weather-first-use').textContent`), /Zistiť počasie.*povoľ prístup k polohe/s);
     assert.match(await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) .weather-privacy').textContent`), /Open-Meteo/);
     await evaluate(`document.querySelector('.tab-surface:not(.inactive-surface) [data-weather-action]').click();`);
@@ -634,7 +651,8 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`document.querySelector('#menuButton').getAttribute('aria-expanded')`), 'true');
     assert.equal(await evaluate(`document.querySelector('#browserMenu').getBoundingClientRect().top >= document.querySelector('.toolbar').getBoundingClientRect().bottom`), true);
     assert.equal(await evaluate(`document.querySelector('#browserMenu').getBoundingClientRect().right <= innerWidth`), true);
-    assert.equal(await evaluate(`document.querySelectorAll('.browser-menu-group').length`), 4);
+    assert.equal(await evaluate(`document.querySelectorAll('.browser-menu-group').length`), 5);
+    assert.equal(await evaluate(`document.querySelector('#menuDeveloperTools kbd').textContent`), 'F12');
     assert.equal(await evaluate(`document.querySelectorAll('#browserMenu [data-app-url]').length`), 0);
     assert.equal(await evaluate(`document.querySelector('#menuAppCenter') !== null && document.querySelector('#menuInstallApp').hidden && document.querySelector('#menuClearData').hidden`), true);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#menuInstallApp')).display === 'none' && getComputedStyle(document.querySelector('#menuClearData')).display === 'none'`), true);
@@ -642,6 +660,10 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`document.querySelector('#menuSearchTabs kbd').textContent`), 'Ctrl+Shift+A');
     await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('#browserMenu').hidden && document.activeElement === document.querySelector('#menuButton')`), true);
+    await evaluate(`openNewTab('linsoft://start'); document.querySelector('#menuButton').click(); document.querySelector('#menuAbout').click();`);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-section="about"]').classList.contains('active')`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-panel="about"]').hidden`), false);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-panel="general"]').hidden`), true);
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'A',ctrlKey:true,shiftKey:true,bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('#tabSearchDialog').open`), true);
     await evaluate(`document.querySelector('#tabSearchDialog input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); updateConnectionIndicator('http://plain.invalid/');`);
@@ -735,6 +757,61 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`document.querySelector('#restoreClosedTab').disabled`), false);
     assert.equal(await evaluate(`tabs.get(activeTabId).history.includes(${JSON.stringify(recentlyClosedUrl)})`), true);
     console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: recently closed tabs persist and restore their navigation history`);
+
+    const googlePopupUrl = `${url}google-popup`;
+    await evaluate(`openNewTab(${JSON.stringify(googlePopupUrl)})`);
+    await waitFor(() => evaluate(`tabs.get(activeTabId)?.url === ${JSON.stringify(googlePopupUrl)}`));
+    const listTargets = async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json());
+    const googlePopupSourceTarget = (await listTargets()).find((target) => target.url === googlePopupUrl);
+    assert.ok(googlePopupSourceTarget);
+    const googlePopupSource = await connectPage(googlePopupSourceTarget);
+    try {
+      await waitFor(() => googlePopupSource.evaluate(`Boolean(document.querySelector('#open-google-popup'))`));
+      const previousTargets = new Set((await listTargets()).map((target) => target.id));
+      const tabCountBeforePopups = await evaluate('tabs.size');
+      await googlePopupSource.evaluate(`document.querySelector('#open-google-popup').click(); true`);
+      let popupTargets;
+      await waitFor(async () => {
+        popupTargets = (await listTargets()).filter((target) => target.type === 'page' && !previousTargets.has(target.id));
+        return popupTargets.length > 0;
+      });
+      await delay(500);
+      popupTargets = (await listTargets()).filter((target) => target.type === 'page' && !previousTargets.has(target.id));
+      assert.equal(popupTargets.length, 1);
+      assert.equal(await evaluate('tabs.size'), tabCountBeforePopups);
+      assert.equal(await googlePopupSource.evaluate('Boolean(window.authPopup)'), true);
+      const popupPage = await connectPage(popupTargets[0]);
+      try {
+        await popupPage.evaluate(`location.href = ${JSON.stringify(`${url}oauth-response`)}; true`);
+        await waitFor(() => popupPage.evaluate(`location.pathname === '/oauth-response' && document.readyState === 'complete'`));
+        assert.equal(await popupPage.evaluate('Boolean(window.opener)'), true);
+        await popupPage.evaluate(`window.opener.postMessage('oauth-test-complete', ${JSON.stringify(new URL(url).origin)}); true`);
+        await waitFor(() => googlePopupSource.evaluate(`window.receivedOAuthMessage === 'oauth-test-complete'`));
+        await popupPage.evaluate('window.close(); true');
+      } finally {
+        popupPage.socket.close();
+      }
+      await waitFor(async () => !(await listTargets()).some((target) => target.id === popupTargets[0].id));
+      await googlePopupSource.evaluate(`document.querySelector('#open-google-popup').click(); true`);
+      let reopenedPopup;
+      await waitFor(async () => {
+        reopenedPopup = (await listTargets()).find((target) => target.type === 'page' && !previousTargets.has(target.id));
+        return Boolean(reopenedPopup);
+      });
+      await fetch(`http://127.0.0.1:${debugPort}/json/close/${reopenedPopup.id}`);
+      await waitFor(async () => !(await listTargets()).some((target) => target.id === reopenedPopup.id));
+      await evaluate(`settingsState.popups = false; window.linsoftBrowser.setBrowserPreferences(getBrowserPreferencesFromSettings())`);
+      try {
+        await googlePopupSource.evaluate(`document.querySelector('#open-google-popup').click(); true`);
+        await delay(500);
+        assert.equal((await listTargets()).filter((target) => target.type === 'page' && !previousTargets.has(target.id)).length, 0);
+      } finally {
+        await evaluate(`settingsState.popups = true; window.linsoftBrowser.setBrowserPreferences(getBrowserPreferencesFromSettings())`);
+      }
+    } finally {
+      googlePopupSource.socket.close();
+    }
+    console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: Google OAuth popup keeps its opener, avoids duplicates and respects popup settings`);
   } finally {
     socket?.close();
     child.kill();
@@ -752,6 +829,10 @@ const server = http.createServer((req, res) => {
   if (req.url === '/fullscreen') {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     return res.end(`<!doctype html><title>Video fullscreen test</title><style>body{margin:0;background:#111}video{width:640px;height:360px;background:#000}button{position:fixed;left:280px;top:380px;width:120px;height:60px;z-index:1}</style><video id="video"></video><button onclick="video.requestFullscreen()">Fullscreen</button><script>document.addEventListener('keydown',event=>{if(event.key.toLowerCase()==='f'){event.preventDefault();document.fullscreenElement?document.exitFullscreen():video.requestFullscreen()}else if(event.key==='Escape'&&document.fullscreenElement){document.exitFullscreen()}})</script>`);
+  }
+  if (req.url === '/google-popup') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(`<!doctype html><title>Google popup test</title><script>window.addEventListener('message', event => { if (event.origin === location.origin) window.receivedOAuthMessage = event.data; });</script><button id="open-google-popup" onclick="window.authPopup = window.open('https://accounts.google.com/gsi/select?client_id=test', 'google_signin_one', 'popup,width=500,height=650'); window.open('https://accounts.google.com/gsi/select?client_id=test', 'google_signin_two', 'popup,width=500,height=650')">Sign in</button>`);
   }
   if (req.url === '/download') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="linsoft-test.txt"', 'Content-Length': Buffer.byteLength('Linsoft download test') });

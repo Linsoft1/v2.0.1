@@ -1,5 +1,12 @@
 # Linsoft Browser Release Checklist
 
+## Preparing Release: 2.1.1
+
+- `npm test` and the navigation integration suite passed locally before release preparation.
+- The Google sign-in popup preserves the originating page connection in local integration tests, but a real Google/Reddit account login and mobile verification remain unverified. Google may refuse sign-in in Electron.
+- The Windows installer remains unsigned unless signing is configured. Do not claim release artifacts, checksums, installation, or update verification succeeded until independently confirmed.
+- The website continues to link to 2.1.0 while the new artifacts are being built. Update its links and checksums only after verifying the 2.1.1 release.
+
 ## Current Release: 2.1.0 (published 2026-12-05)
 
 - The stable `2.1.0` release was published after all GitHub Actions release jobs passed.

@@ -5,6 +5,7 @@ Linsoft Browser is a desktop browser for Windows and Linux Debian, focused on a 
 ## Features
 
 - Browser tabs and navigation
+- Google sign-in popups open in one separate Linsoft window linked to the originating page when popups are allowed. Google may still refuse sign-in in Electron; mobile verification prompts are controlled by Google and the account settings.
 - Browser tabs use theme-aware rounded styling, a clear active underline, stable site icons, larger close/audio targets and keyboard focus indicators. Pinned tabs remain compact, loading indicators respect reduced-motion preferences, and the active page is marked for assistive technology.
 - Focused tabs support Left/Right arrows and Home/End in their visible order, and Delete or middle-click to close. Pinned/locked tabs retain their close protection; accessible names and tooltips include pinned, locked and muted states.
 - When tabs overflow, the tab strip scrolls horizontally without a visible scrollbar and brings the selected tab into view. New-tab and window controls stay outside the scrolling area.

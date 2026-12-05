@@ -15,6 +15,7 @@ const { NativeTabManager } = require('./lib/native-tab-manager.cjs');
 const { TabTransferRegistry } = require('./lib/tab-transfer-registry.cjs');
 const { CertificateApprovalRegistry } = require('./lib/certificate-approval.cjs');
 const { getCertificateWarningDetails, isLocalCertificateHost } = require('./lib/certificate-warning.cjs');
+const { isGoogleSignInPopup } = require('./lib/google-signin.cjs');
 const browserName = 'Linsoft Browser';
 app.setName(browserName);
 app.setAppUserModelId('sk.linsoft.browser');
@@ -462,6 +463,7 @@ const browserPreferences = {
   askDownload: false,
   adBlock: true,
   trackingProtection: true,
+  popups: true,
   camera: false,
   microphone: false,
   webNotifications: false,
@@ -845,6 +847,50 @@ function configureGuestSession(guestSession) {
   });
 }
 
+function configureWebsiteWindowOpen(contents, getHostContents) {
+  let googlePopup = null;
+  contents.on('did-create-window', (popup, details) => {
+    if (!isGoogleSignInPopup(details.url)) return;
+    googlePopup = popup;
+    const closePopup = () => { if (!popup.isDestroyed()) popup.close(); };
+    contents.once('destroyed', closePopup);
+    popup.once('closed', () => {
+      contents.removeListener('destroyed', closePopup);
+      if (googlePopup === popup) googlePopup = null;
+    });
+    const checkNavigation = (event, url) => {
+      if (!supportedWebUrl(url) || (browserPreferences.httpsOnly && new URL(url).protocol !== 'https:')) event.preventDefault();
+    };
+    popup.webContents.on('will-navigate', checkNavigation);
+    popup.webContents.on('will-redirect', checkNavigation);
+    popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  });
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (!supportedWebUrl(url)) return { action: 'deny' };
+    const hostContents = getHostContents();
+    if (!hostContents || hostContents.isDestroyed()) return { action: 'deny' };
+    if (isGoogleSignInPopup(url) && browserPreferences.popups) {
+      const ownerWindow = BrowserWindow.fromWebContents(hostContents);
+      if (!ownerWindow || ownerWindow.isDestroyed()) return { action: 'deny' };
+      if (googlePopup && !googlePopup.isDestroyed()) {
+        googlePopup.focus();
+        return { action: 'deny' };
+      }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: ownerWindow,
+          width: 520,
+          height: 700,
+          webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, allowRunningInsecureContent: false }
+        }
+      };
+    }
+    hostContents.send(disposition === 'new-window' ? 'open-link-in-window' : 'open-link-in-tab', url);
+    return { action: 'deny' };
+  });
+}
+
 function configureNativeTabContents(window, tabId, contents) {
   contents.on('did-start-navigation', (_event, _url, _isInPlace, isMainFrame) => {
     if (isMainFrame) tabPreviewCache.delete(contents.id);
@@ -861,6 +907,11 @@ function configureNativeTabContents(window, tabId, contents) {
     if (input.type === 'mouseDown' && (input.button === 'back' || input.button === 'forward')) {
       inputEvent.preventDefault();
       window.webContents.send('browser-shortcut', { key: input.button === 'back' ? 'arrowleft' : 'arrowright', shift: false });
+      return;
+    }
+    if (input.type === 'keyDown' && key === 'f12') {
+      inputEvent.preventDefault();
+      window.webContents.send('browser-shortcut', { key, shift: false });
       return;
     }
     if (input.type === 'keyDown' && key === 'escape') {
@@ -888,11 +939,7 @@ function configureNativeTabContents(window, tabId, contents) {
   });
   contents.setUserAgent(browserUserAgent);
   contents.on('will-navigate', (event, url) => { if (!supportedNavigationUrl(url, browserPreferences.httpsOnly)) event.preventDefault(); });
-  contents.setWindowOpenHandler(({ url, disposition }) => {
-    if (!supportedWebUrl(url)) return { action: 'deny' };
-    window.webContents.send(disposition === 'new-window' ? 'open-link-in-window' : 'open-link-in-tab', url);
-    return { action: 'deny' };
-  });
+  configureWebsiteWindowOpen(contents, () => window.webContents);
 }
 
 function getWindowControlState(window) {
@@ -2381,11 +2428,13 @@ ipcMain.handle('native-tab-activate', (event, tabId) => ({ ok: nativeTabsForEven
 ipcMain.handle('native-tab-deactivate', (event) => { nativeTabsForEvent(event)?.deactivate(); return { ok: true }; });
 ipcMain.handle('native-tab-destroy', (event, tabId) => { nativeTabsForEvent(event)?.destroy(tabId); return { ok: true }; });
 ipcMain.handle('native-tab-command', async (event, { tabId, command, value, fromContextMenu, forward, findNext, restoreFocus } = {}) => {
-  const view = nativeTabsForEvent(event)?.views.get(tabId);
+  const manager = nativeTabsForEvent(event);
+  const view = manager?.views.get(tabId);
   if (!view) return { ok: false };
   const contents = view.webContents;
   if (command === 'reload') contents.reload();
   else if (command === 'stop') nativeTabsForEvent(event)?.stop(tabId);
+  else if (command === 'toggle-devtools') return { ok: manager.toggleDevTools(tabId) };
   else if (command === 'find') {
     if (typeof value !== 'string' || value.length > 1000) return { ok: false };
     if (!value.trim()) { contents.stopFindInPage('clearSelection'); return { ok: true }; }
@@ -2592,6 +2641,11 @@ app.whenReady().then(() => {
         contents.hostWebContents?.send('browser-shortcut', { key: input.button === 'back' ? 'arrowleft' : 'arrowright', shift: false });
         return;
       }
+      if (input.type === 'keyDown' && key === 'f12') {
+        inputEvent.preventDefault();
+        contents.hostWebContents?.send('browser-shortcut', { key, shift: false });
+        return;
+      }
       if (input.type === 'keyDown' && key === 'escape') {
         contents.hostWebContents?.send('browser-shortcut', { key, shift: false });
         return;
@@ -2621,11 +2675,7 @@ app.whenReady().then(() => {
     contents.on('enter-html-full-screen', () => { const parent = BrowserWindow.fromWebContents(contents.hostWebContents); if (parent && !parent.isDestroyed()) { parent.setFullScreen(true); parent.webContents.send('webview-fullscreen', true); } });
     contents.on('leave-html-full-screen', () => { const parent = BrowserWindow.fromWebContents(contents.hostWebContents); if (parent && !parent.isDestroyed()) { parent.setFullScreen(false); parent.webContents.send('webview-fullscreen', false); } });
     contents.on('will-navigate', (navigationEvent, url) => { if (!supportedNavigationUrl(url)) navigationEvent.preventDefault(); });
-    contents.setWindowOpenHandler(({ url, disposition }) => {
-      if (!supportedWebUrl(url)) return { action: 'deny' };
-      contents.hostWebContents?.send(disposition === 'new-window' ? 'open-link-in-window' : 'open-link-in-tab', url);
-      return { action: 'deny' };
-    });
+    configureWebsiteWindowOpen(contents, () => contents.hostWebContents);
   });
   session.defaultSession.on('will-download', async (event, item, webContents) => {
     let folder = configuredDownloadFolder();

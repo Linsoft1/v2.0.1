@@ -4,9 +4,14 @@ const { EventEmitter } = require('node:events');
 const { NativeTabManager } = require('../lib/native-tab-manager.cjs');
 
 class FakeWebContents extends EventEmitter {
+  constructor() { super(); this.insertedCss = []; this.devToolsOpened = false; }
   loadURL(url) { this.url = url; return Promise.resolve(); }
-  insertCSS() { return Promise.resolve(); }
+  insertCSS(css) { this.insertedCss.push(css); return Promise.resolve(); }
   setAudioMuted(muted) { this.muted = muted; }
+  isDestroyed() { return this.closed === true; }
+  isDevToolsOpened() { return this.devToolsOpened; }
+  openDevTools(options) { this.devToolsOpened = true; this.devToolsOptions = options; }
+  closeDevTools() { this.devToolsOpened = false; }
   close() { this.closed = true; }
   stop() { this.stopped = true; }
 }
@@ -24,6 +29,37 @@ test('native tab manager signals document readiness for scroll restoration', () 
   const view = manager.load(1, 'https://example.com/');
   view.webContents.emit('did-finish-load');
   assert.deepEqual(events, [[1, 'navigation-started', { url: 'https://example.com/' }], [1, 'ready']]);
+});
+test('native tab manager toggles DevTools for an existing tab', () => {
+  const manager = new NativeTabManager({
+    window: { contentView: { addChildView() {}, removeChildView() {} } },
+    WebContentsView: FakeWebContentsView,
+    createWebPreferences: () => ({}),
+    onEvent: () => {}
+  });
+  const view = manager.create(1);
+  assert.equal(manager.toggleDevTools(2), false);
+  assert.equal(manager.toggleDevTools(1), true);
+  assert.equal(view.webContents.isDevToolsOpened(), true);
+  assert.deepEqual(view.webContents.devToolsOptions, { mode: 'right' });
+  assert.equal(manager.toggleDevTools(1), true);
+  assert.equal(view.webContents.isDevToolsOpened(), false);
+  manager.destroy(1);
+  assert.equal(manager.toggleDevTools(1), false);
+});
+test('native tabs hide scrollbar arrows without disabling page scrolling', () => {
+  const manager = new NativeTabManager({
+    window: { contentView: { addChildView() {}, removeChildView() {} } },
+    WebContentsView: FakeWebContentsView,
+    createWebPreferences: () => ({}),
+    onEvent: () => {}
+  });
+  const view = manager.create(1);
+  view.webContents.emit('dom-ready');
+  assert.equal(view.webContents.insertedCss.length, 1);
+  assert.match(view.webContents.insertedCss[0], /scrollbar-width:\s*none/);
+  assert.match(view.webContents.insertedCss[0], /::-webkit-scrollbar-button/);
+  assert.doesNotMatch(view.webContents.insertedCss[0], /overflow\s*:\s*hidden/);
 });
 test('native tab manager forwards find-in-page result details', () => {
   const events = [];

@@ -600,6 +600,9 @@ function isRestorableTabUrl(value) {
   if (window.LinsoftTabState.internalUrls.has(value)) return true;
   try {
     const url = new URL(value);
+    const trackingSyncEndpoint = (url.hostname === 'vop.sundaysky.com' && url.pathname.toLowerCase() === '/sync/dmp')
+      || (url.hostname === 'sync.rbstsystems.live' && url.pathname.toLowerCase() === '/psync');
+    if (trackingSyncEndpoint) return false;
     return ['http:', 'https:', 'file:'].includes(url.protocol) && !url.username && !url.password;
   } catch { return false; }
 }
@@ -684,6 +687,43 @@ const defaultSettings = { theme: 'dark', compact: false, uiFontScale: 'normal', 
 let settingsFromStorage = {};
 try { settingsFromStorage = JSON.parse(localStorage.getItem('linsoft-settings') || '{}'); } catch { settingsFromStorage = {}; }
 const settingsState = Object.assign({}, defaultSettings, settingsFromStorage);
+const startWallpaperPresets = [
+  { id: 'aurora', name: 'Polárna žiara', background: 'radial-gradient(ellipse at 18% 18%,rgba(46,205,181,.35),transparent 38%),radial-gradient(ellipse at 82% 25%,rgba(117,92,245,.38),transparent 40%),linear-gradient(135deg,#071827 0%,#123b4c 48%,#18234a 100%)' },
+  { id: 'ocean', name: 'Modrý horizont', background: 'radial-gradient(ellipse at 70% 8%,rgba(52,163,231,.42),transparent 42%),radial-gradient(ellipse at 14% 82%,rgba(22,195,173,.25),transparent 38%),linear-gradient(135deg,#071a35 0%,#0d3d5b 50%,#13274d 100%)' },
+  { id: 'sunset', name: 'Západ slnka', background: 'radial-gradient(ellipse at 50% 20%,rgba(255,178,91,.42),transparent 35%),radial-gradient(ellipse at 85% 70%,rgba(235,77,118,.35),transparent 38%),linear-gradient(135deg,#241a43 0%,#5a294e 48%,#112a48 100%)' },
+  { id: 'graphite', name: 'Grafit', background: 'radial-gradient(ellipse at 72% 20%,rgba(134,164,203,.3),transparent 35%),radial-gradient(ellipse at 16% 85%,rgba(96,126,161,.28),transparent 35%),linear-gradient(140deg,#111827 0%,#1d2939 50%,#151f2d 100%)' }
+];
+const startWallpaperStorageKey = 'linsoft-start-wallpaper';
+const maxStartWallpaperDataUrlLength = 1500000;
+const isStartWallpaperImage = (value) => typeof value === 'string'
+  && value.length <= maxStartWallpaperDataUrlLength
+  && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+function readStartWallpaperPreference() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(startWallpaperStorageKey) || '{}');
+    const image = isStartWallpaperImage(saved.image) ? saved.image : '';
+    const preset = startWallpaperPresets.some((item) => item.id === saved.preset) ? saved.preset : 'aurora';
+    return { preset: saved.preset === 'custom' && image ? 'custom' : preset, image };
+  } catch (error) {
+    console.error('Linsoft Browser could not read the start-page wallpaper:', error);
+    return { preset: 'aurora', image: '' };
+  }
+}
+let startWallpaperPreference = readStartWallpaperPreference();
+function saveStartWallpaperPreference(preset, image = startWallpaperPreference.image) {
+  if ((preset !== 'custom' && !startWallpaperPresets.some((item) => item.id === preset))
+    || (preset === 'custom' && !isStartWallpaperImage(image))) return false;
+  const next = { preset, image: isStartWallpaperImage(image) ? image : '' };
+  try {
+    localStorage.setItem(startWallpaperStorageKey, JSON.stringify(next));
+    startWallpaperPreference = next;
+    return true;
+  } catch (error) {
+    console.error('Linsoft Browser could not save the start-page wallpaper:', error);
+    showToast('Tapetu sa nepodarilo uložiť. Skús menší obrázok alebo uvoľni miesto v prehliadači.');
+    return false;
+  }
+}
 const pageLoadStarts = new Map();
 let usbCameraStream = null;
 let usbCameraDeviceId = '';
@@ -1728,6 +1768,29 @@ function updateClosedTabsButton() {
 
 function activeViewer() { return isNativeTabs ? null : content.querySelector(`.tab-surface[data-tab-id="${activeTabId}"] .webview`); }
 function ensureActiveTabLoaded() { const tab = tabs.get(activeTabId); if (tab && suspendedTabs.has(activeTabId)) { suspendedTabs.delete(activeTabId); tab.suspended = false; navigate(tab.url, false); return null; } return activeViewer(); }
+function toggleActivePageDevTools() {
+  const tab = tabs.get(activeTabId);
+  if (!tab || !/^(https?:|file:)/i.test(tab.url || '')) return showToast('Vývojárske nástroje sú dostupné po otvorení webovej stránky.');
+  if (isNativeTabs) {
+    Promise.resolve(window.linsoftBrowser?.nativeTabCommand?.({ tabId: activeTabId, command: 'toggle-devtools' }))
+      .then((result) => { if (!result?.ok) showToast('Vývojárske nástroje sa nepodarilo otvoriť.'); })
+      .catch((error) => {
+        console.error('Linsoft Browser could not toggle native-tab developer tools:', error);
+        showToast('Vývojárske nástroje sa nepodarilo otvoriť.');
+      });
+    return;
+  }
+  const viewer = ensureActiveTabLoaded();
+  if (!viewer) return showToast('Stránka sa ešte načítava. Skús to znova o chvíľu.');
+  try {
+    if (viewer.isDevToolsOpened?.()) viewer.closeDevTools?.();
+    else if (typeof viewer.openDevTools === 'function') viewer.openDevTools();
+    else showToast('Vývojárske nástroje nie sú dostupné.');
+  } catch (error) {
+    console.error('Linsoft Browser could not toggle webview developer tools:', error);
+    showToast('Vývojárske nástroje sa nepodarilo otvoriť.');
+  }
+}
 function viewerCanNavigate(viewer, direction) {
   if (!viewer || viewer.dataset.domReady !== 'true') return false;
   return direction < 0 ? viewer.canGoBack() : viewer.canGoForward();
@@ -2411,6 +2474,45 @@ window.addEventListener('beforeunload', () => { saveSession(); localStorage.setI
 window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveSession(); });
 window.setInterval(suspendInactiveTabs, 5 * 60 * 1000);
 
+function applyStartWallpaper(layer) {
+  const preset = startWallpaperPresets.find((item) => item.id === startWallpaperPreference.preset) || startWallpaperPresets[0];
+  const background = startWallpaperPreference.preset === 'custom' && isStartWallpaperImage(startWallpaperPreference.image)
+    ? `url("${startWallpaperPreference.image}")`
+    : preset.background;
+  layer.style.backgroundImage = background;
+}
+
+async function encodeStartWallpaper(file) {
+  if (!file?.type?.startsWith('image/')) throw new Error('Vyber obrazový súbor.');
+  if (file.size > 20 * 1024 * 1024) throw new Error('Obrázok môže mať najviac 20 MB.');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Vybraný obrázok sa nepodarilo otvoriť.');
+  }
+  const canvas = document.createElement('canvas');
+  try {
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('Obrázok sa nepodarilo spracovať.');
+    for (const maxDimension of [2560, 1920, 1440]) {
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.82, 0.68]) {
+        const encoded = canvas.toDataURL('image/jpeg', quality);
+        if (isStartWallpaperImage(encoded)) return encoded;
+      }
+    }
+    throw new Error('Obrázok je príliš veľký. Vyber menší súbor.');
+  } finally {
+    bitmap.close?.();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
 function startPage() {
   if (!confirmSettingsDeparture()) return;
   pendingTorNavigations.delete(activeTabId);
@@ -2434,6 +2536,11 @@ function startPage() {
     return `<div class="start-favorite"${startFavorites.length ? ` draggable="true" data-start-favorite-index="${startFavorites.indexOf(item)}"` : ''}><button class="start-favorite-open" data-url="${escapeHtml(item.url)}" title="${escapeHtml(title)}"><span class="start-favorite-icon">${iconMarkup}</span><span>${escapeHtml(title)}</span></button>${startFavorites.length ? `<button class="start-favorite-remove" data-start-favorite-remove="${startFavorites.indexOf(item)}" aria-label="Odopnúť ${escapeHtml(title)}" title="Odopnúť zo štartu"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-x"></use></svg></button>` : ''}</div>`;
   };
   surface.innerHTML = `<div class="start"><div class="start-kicker">LINSOFT BROWSER <span></span></div><div class="logo"><span class="logo-l">L</span>in<span>soft</span><i>•</i></div><p>${isGuestWindow ? 'Okno hosťa: história, cookies a údaje stránok sa po zatvorení nezachovajú.' : 'Rýchly, súkromný a skutočný webový prehliadač pre Windows a Linux Debian.'}</p><form class="start-form" role="search"><div class="start-search"><span>⌕</span><input class="start-input" aria-label="Hľadať na webe alebo zadať adresu" placeholder="Hľadať na webe alebo zadať adresu" autocomplete="off" /></div></form><section class="start-weather" aria-label="Počasie" aria-live="polite"><div class="weather-heading"><span class="weather-eyebrow">POČASIE V TVOJEJ LOKALITE</span><span class="weather-status">${savedWeatherLocation ? 'Načítavam počasie pre uloženú lokalitu…' : 'Poloha sa zistí až po tvojom povolení.'}</span></div><div class="weather-content"><span class="weather-condition-icon" aria-hidden="true">⌖</span><div class="weather-reading"><strong class="weather-temperature">--°</strong><span class="weather-description">Aktuálne počasie</span></div><div class="weather-place-details"><strong class="weather-place">Poloha zariadenia</strong><span class="weather-feels">Pocitovo --°</span><span class="weather-details">Vlhkosť --% · Vietor -- km/h</span><span class="weather-range"></span></div><button class="weather-action" type="button" data-weather-action>${savedWeatherLocation ? 'Obnoviť polohu' : 'Zistiť počasie'}</button></div><p class="weather-privacy">${savedWeatherLocation ? 'Uložená poloha zostáva v tomto prehliadači; súradnice používa Open-Meteo na výpočet počasia.' : 'Poloha sa zistí až po povolení; súradnice sa odošlú službe Open-Meteo.'}</p></section><section class="start-favorites"><div class="start-section-heading"><h2>${startFavorites.length ? 'Pripnuté stránky' : 'Rýchly prístup'}</h2><button type="button" data-library="bookmarks">${startFavorites.length ? 'Upraviť poradie' : 'Pripnúť záložku'}</button></div><div class="quick">${favorites.map((item) => siteMarkup(item)).join('')}</div></section><div class="start-footer"><span>● ${isGuestWindow ? 'Režim hosťa aktívny' : 'Chránené prehliadanie aktívne'}</span><span>Linsoft Browser 2.0 • Windows + Linux</span></div></div>`;
+  const wallpaperLayer = document.createElement('div');
+  wallpaperLayer.className = 'start-wallpaper-layer';
+  wallpaperLayer.setAttribute('aria-hidden', 'true');
+  surface.prepend(wallpaperLayer);
+  applyStartWallpaper(wallpaperLayer);
   activateSurface(activeTabId);
   surface.querySelector('.start-weather').hidden = settingsState.startShowWeather === false;
   surface.querySelector('.start-favorites').hidden = settingsState.startShowFavorites === false;
@@ -2443,7 +2550,77 @@ function startPage() {
   customizeStart.className = 'start-customize';
   customizeStart.textContent = 'Prispôsobiť úvodnú stránku';
   customizeStart.addEventListener('click', () => openNewTab('linsoft://settings'));
-  surface.querySelector('.start-form').insertAdjacentElement('afterend', customizeStart);
+  const customizeActions = document.createElement('div');
+  customizeActions.className = 'start-customize-actions';
+  const wallpaperToggle = document.createElement('button');
+  wallpaperToggle.type = 'button';
+  wallpaperToggle.className = 'start-wallpaper-toggle';
+  wallpaperToggle.textContent = 'Zmeniť tapetu';
+  wallpaperToggle.setAttribute('aria-expanded', 'false');
+  const wallpaperPanel = document.createElement('section');
+  wallpaperPanel.className = 'start-wallpaper-panel';
+  wallpaperPanel.id = `startWallpaperPanel-${activeTabId}`;
+  wallpaperPanel.hidden = true;
+  wallpaperPanel.setAttribute('aria-label', 'Výber tapety úvodnej stránky');
+  wallpaperToggle.setAttribute('aria-controls', wallpaperPanel.id);
+  wallpaperPanel.innerHTML = '<div class="start-wallpaper-panel-heading"><span><strong>Tapeta úvodnej stránky</strong><small>Vyber moderné pozadie alebo pridaj vlastný obrázok.</small></span><button class="start-wallpaper-close" type="button" aria-label="Zavrieť výber tapety">×</button></div><div class="start-wallpaper-options" role="group" aria-label="Vstavané tapety"></div><div class="start-wallpaper-actions"><button class="start-wallpaper-upload" type="button">Vybrať vlastný obrázok</button><button class="start-wallpaper-reset" type="button">Obnoviť predvolené</button><input class="start-wallpaper-file" type="file" accept="image/*" aria-label="Vybrať vlastný obrázok" hidden></div><small class="start-wallpaper-note">Obrázok sa uloží iba v tomto prehliadači.</small>';
+  const wallpaperOptions = wallpaperPanel.querySelector('.start-wallpaper-options');
+  startWallpaperPresets.forEach((preset) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'start-wallpaper-option';
+    option.dataset.startWallpaperPreset = preset.id;
+    option.setAttribute('aria-label', `Použiť tapetu ${preset.name}`);
+    option.setAttribute('aria-pressed', String(startWallpaperPreference.preset === preset.id));
+    const preview = document.createElement('span');
+    preview.className = 'start-wallpaper-preview';
+    preview.style.backgroundImage = preset.background;
+    const label = document.createElement('span');
+    label.textContent = preset.name;
+    option.append(preview, label);
+    option.addEventListener('click', () => {
+      if (!saveStartWallpaperPreference(preset.id)) return;
+      applyStartWallpaper(wallpaperLayer);
+      wallpaperOptions.querySelectorAll('.start-wallpaper-option').forEach((item) => item.setAttribute('aria-pressed', String(item === option)));
+    });
+    wallpaperOptions.appendChild(option);
+  });
+  const wallpaperFile = wallpaperPanel.querySelector('.start-wallpaper-file');
+  wallpaperPanel.querySelector('.start-wallpaper-upload').addEventListener('click', () => wallpaperFile.click());
+  wallpaperFile.addEventListener('change', async () => {
+    const file = wallpaperFile.files?.[0];
+    if (!file) return;
+    try {
+      const image = await encodeStartWallpaper(file);
+      if (!saveStartWallpaperPreference('custom', image)) return;
+      applyStartWallpaper(wallpaperLayer);
+      wallpaperOptions.querySelectorAll('.start-wallpaper-option').forEach((item) => item.setAttribute('aria-pressed', 'false'));
+      showToast('Vlastná tapeta bola uložená.');
+    } catch (error) {
+      console.error('Linsoft Browser could not load a custom start-page wallpaper:', error);
+      showToast(error.message || 'Tapetu sa nepodarilo načítať.');
+    } finally {
+      wallpaperFile.value = '';
+    }
+  });
+  wallpaperPanel.querySelector('.start-wallpaper-reset').addEventListener('click', () => {
+    if (!saveStartWallpaperPreference('aurora', '')) return;
+    applyStartWallpaper(wallpaperLayer);
+    wallpaperOptions.querySelectorAll('.start-wallpaper-option').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.startWallpaperPreset === 'aurora')));
+    showToast('Predvolená tapeta bola obnovená.');
+  });
+  wallpaperPanel.querySelector('.start-wallpaper-close').addEventListener('click', () => {
+    wallpaperPanel.hidden = true;
+    wallpaperToggle.setAttribute('aria-expanded', 'false');
+    wallpaperToggle.focus();
+  });
+  wallpaperToggle.addEventListener('click', () => {
+    wallpaperPanel.hidden = !wallpaperPanel.hidden;
+    wallpaperToggle.setAttribute('aria-expanded', String(!wallpaperPanel.hidden));
+  });
+  customizeActions.append(customizeStart, wallpaperToggle);
+  surface.querySelector('.start-form').insertAdjacentElement('afterend', customizeActions);
+  customizeActions.insertAdjacentElement('afterend', wallpaperPanel);
   if (!favorites.length) {
     const emptyFavorites = document.createElement('p');
     emptyFavorites.className = 'start-favorites-empty';
@@ -2854,6 +3031,7 @@ function getBrowserPreferencesFromSettings() {
     askDownload: settingsState.askDownload,
     adBlock: settingsState.adBlock,
     trackingProtection: settingsState.trackingProtection,
+    popups: settingsState.popups,
     camera: settingsState.camera,
     autoUsbCamera: settingsState.autoUsbCamera,
     microphone: settingsState.microphone,
@@ -3984,7 +4162,7 @@ function navigate(value, addHistory = true, skipTorProxy = false) {
     activeViewer.addEventListener('dom-ready', () => {
       activeViewer.dataset.domReady = 'true';
       clearNavigationStatus(viewerTabId);
-      activeViewer.insertCSS('*::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }').catch(() => {});
+      activeViewer.insertCSS('* { scrollbar-width: none !important; } *::-webkit-scrollbar, *::-webkit-scrollbar-button, *::-webkit-scrollbar-corner, *::-webkit-scrollbar-resizer { width: 0 !important; height: 0 !important; display: none !important; }').catch(() => {});
       setInstallAppAvailable(/^https?:\/\//i.test(activeViewer.getURL?.() || addressInput.value));
       bindPasswordSavePrompt(activeViewer, activeViewer.getURL?.() || addressInput.value);
     });
@@ -4706,7 +4884,7 @@ browserMenu.addEventListener('keydown', (event) => {
     menuButton.focus();
   }
 });
-const browserMenuIcons = { menuAppCenter: 'layout-grid', menuLinsoftChat: 'message-square', menuLinsoftOffice: 'briefcase-business', menuInstallApp: 'plus', menuNewTab: 'plus', menuGuestWindow: 'user-round', menuSearchTabs: 'search', menuBookmarks: 'bookmark', menuHistory: 'history', menuSettings: 'settings', menuDownloads: 'download', menuClearData: 'trash-2', menuAbout: 'info', menuTranslatePage: 'languages' };
+const browserMenuIcons = { menuAppCenter: 'layout-grid', menuLinsoftChat: 'message-square', menuLinsoftOffice: 'briefcase-business', menuInstallApp: 'plus', menuNewTab: 'plus', menuGuestWindow: 'user-round', menuSearchTabs: 'search', menuBookmarks: 'bookmark', menuHistory: 'history', menuSettings: 'settings', menuDeveloperTools: 'settings', menuDownloads: 'download', menuClearData: 'trash-2', menuAbout: 'info', menuTranslatePage: 'languages' };
 Object.entries(browserMenuIcons).forEach(([id, iconName]) => {
   const button = document.getElementById(id);
   if (!button) return;
@@ -4720,13 +4898,14 @@ Object.entries(browserMenuIcons).forEach(([id, iconName]) => {
   icon.append(use);
   button.replaceChildren(icon, document.createTextNode(label));
 });
-document.getElementById('menuNewTab').addEventListener('click', () => { closeBrowserMenu(); addTab(); }); document.getElementById('menuBookmarks').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://bookmarks'); }); document.getElementById('menuHistory').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://history'); }); document.getElementById('menuSettings').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://settings'); }); document.getElementById('menuDownloads').addEventListener('click', () => { closeBrowserMenu(); document.getElementById('downloadsButton').click(); }); document.getElementById('menuClearData').addEventListener('click', () => { closeBrowserMenu(); localStorage.clear(); showToast('Údaje prehliadania boli vymazané.'); }); document.getElementById('menuAbout').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://settings'); });
+document.getElementById('menuNewTab').addEventListener('click', () => { closeBrowserMenu(); addTab(); }); document.getElementById('menuBookmarks').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://bookmarks'); }); document.getElementById('menuHistory').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://history'); }); document.getElementById('menuSettings').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://settings'); }); document.getElementById('menuDownloads').addEventListener('click', () => { closeBrowserMenu(); document.getElementById('downloadsButton').click(); }); document.getElementById('menuClearData').addEventListener('click', () => { closeBrowserMenu(); localStorage.clear(); showToast('Údaje prehliadania boli vymazané.'); }); document.getElementById('menuAbout').addEventListener('click', () => { closeBrowserMenu(); openSettings('about'); });
 document.getElementById('menuTranslatePage').addEventListener('click', () => { closeBrowserMenu(); translateWebPage(); });
 document.getElementById('menuInstallApp').addEventListener('click', () => { closeBrowserMenu(); installCurrentApp(); }); document.getElementById('menuAppCenter').addEventListener('click', () => { closeBrowserMenu(); openNewTab('linsoft://apps'); });
 document.getElementById('menuLinsoftChat').addEventListener('click', () => { closeBrowserMenu(); openNewTab('https://linsoft.ddns.net/linsoft-chat/'); });
 document.getElementById('menuLinsoftOffice').addEventListener('click', () => { closeBrowserMenu(); openNewTab('https://linsoft.ddns.net/linsoft-offiece/'); });
 document.getElementById('menuGuestWindow').addEventListener('click', () => { closeBrowserMenu(); window.linsoftBrowser?.openGuestWindow?.(); });
 document.getElementById('menuSearchTabs').addEventListener('click', () => { closeBrowserMenu(); searchOpenTabs(); });
+document.getElementById('menuDeveloperTools').addEventListener('click', () => { closeBrowserMenu(); toggleActivePageDevTools(); });
 document.getElementById('toggleBookmarksBar').addEventListener('click', () => { settingsState.showBookmarksBar = !settingsState.showBookmarksBar; saveSettings(); updateBookmarksBar(); closeBrowserMenu(); });
 document.getElementById('hideBookmarksBar').addEventListener('click', () => { settingsState.showBookmarksBar = false; saveSettings(); updateBookmarksBar(); });
 document.querySelectorAll('[data-app-url]').forEach((button) => button.addEventListener('click', () => { closeBrowserMenu(); openNewTab(button.dataset.appUrl); }));
@@ -5030,7 +5209,7 @@ window.linsoftBrowser?.onBrowserShortcut?.(({ key, shift }) => {
   if (key === '-') { changePageZoom(-10); return; }
   if (key === '=') { changePageZoom(10); return; }
   if (key === 's' && shift) { captureCurrentPage(); return; }
-  if (key === 'i' && shift) content.querySelector(`.tab-surface[data-tab-id="${activeTabId}"] .webview`)?.openDevTools?.();
+  if ((key === 'i' && shift) || key === 'f12') { toggleActivePageDevTools(); return; }
 });
 window.linsoftBrowser?.onWindowCloseRequest(() => { if ([...tabs.keys()].some((id) => !confirmSettingsDeparture(id, false))) return; if (!settingsState.confirmClose || tabs.size <= 1 || window.confirm(`Zatvoriť Linsoft Browser s ${tabs.size} otvorenými kartami?`)) window.linsoftBrowser.confirmWindowClose(); });
 window.linsoftBrowser?.onOpenAppCenter(() => openNewTab('linsoft://apps'));
@@ -5060,7 +5239,7 @@ updateAdBlockButton();
     console.error('Linsoft Browser could not initialize browser preferences:', error);
     updateUsbCameraPageStatus('Nastavenia pre automatickú kameru sa nepodarilo načítať.', false);
   });
-document.addEventListener('keydown', (event) => { const command = event.ctrlKey || event.metaKey; if (command && event.shiftKey && event.key.toLowerCase() === 'i') { event.preventDefault(); content.querySelector(`.tab-surface[data-tab-id="${activeTabId}"] .webview`)?.openDevTools?.(); return; } if (command && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); restoreClosedTab(); return; } if (command && (event.key.toLowerCase() === 'l' || event.key.toLowerCase() === 'k')) { event.preventDefault(); addressInput.focus(); addressInput.select(); return; } if (command && event.key.toLowerCase() === 'r') { event.preventDefault(); document.getElementById('reloadButton').click(); return; } if (command && event.key.toLowerCase() === 't') { event.preventDefault(); openNewTab(); return; } if (command && event.key.toLowerCase() === 'w') { event.preventDefault(); closeTab(activeTabId); return; } if (command && event.key === 'Tab') { event.preventDefault(); const ids = [...tabs.keys()]; const current = ids.indexOf(activeTabId); const next = event.shiftKey ? (current - 1 + ids.length) % ids.length : (current + 1) % ids.length; selectTab(ids[next]); return; } if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); document.getElementById('backButton').click(); return; } if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); document.getElementById('forwardButton').click(); } });
+document.addEventListener('keydown', (event) => { const command = event.ctrlKey || event.metaKey; if (event.key === 'F12') { event.preventDefault(); toggleActivePageDevTools(); return; } if (command && event.shiftKey && event.key.toLowerCase() === 'i') { event.preventDefault(); toggleActivePageDevTools(); return; } if (command && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); restoreClosedTab(); return; } if (command && (event.key.toLowerCase() === 'l' || event.key.toLowerCase() === 'k')) { event.preventDefault(); addressInput.focus(); addressInput.select(); return; } if (command && event.key.toLowerCase() === 'r') { event.preventDefault(); document.getElementById('reloadButton').click(); return; } if (command && event.key.toLowerCase() === 't') { event.preventDefault(); openNewTab(); return; } if (command && event.key.toLowerCase() === 'w') { event.preventDefault(); closeTab(activeTabId); return; } if (command && event.key === 'Tab') { event.preventDefault(); const ids = [...tabs.keys()]; const current = ids.indexOf(activeTabId); const next = event.shiftKey ? (current - 1 + ids.length) % ids.length : (current + 1) % ids.length; selectTab(ids[next]); return; } if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); document.getElementById('backButton').click(); return; } if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); document.getElementById('forwardButton').click(); } });
 restoreSession();
 if (hadCrash) showToast('Obnovené karty po neočakávanom ukončení.');
 if (addressInput.value === 'linsoft://apps') openAppCenter();
@@ -5142,9 +5321,10 @@ function enhanceBrowserMenu() {
     ['PREHLIADANIE', ['menuNewTab', 'menuGuestWindow', 'menuSearchTabs', 'menuDownloads']],
     ['TVOJE STRÁNKY', ['menuBookmarks', 'menuHistory', 'toggleBookmarksBar']],
     ['APLIKÁCIE A NÁSTROJE', ['menuAppCenter', 'menuLinsoftChat', 'menuLinsoftOffice', 'menuTranslatePage']],
+    ['VÝVOJÁRSKE NÁSTROJE', ['menuDeveloperTools']],
     ['NASTAVENIA', ['menuSettings', 'menuAbout']]
   ];
-  const shortcutLabels = { menuNewTab: 'Ctrl+T', menuSearchTabs: 'Ctrl+Shift+A' };
+  const shortcutLabels = { menuNewTab: 'Ctrl+T', menuSearchTabs: 'Ctrl+Shift+A', menuDeveloperTools: 'F12' };
   for (const [label, ids] of groups) {
     const section = document.createElement('div');
     section.className = 'browser-menu-group';
