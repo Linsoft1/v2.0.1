@@ -7,6 +7,10 @@ const { spawn } = require('node:child_process');
 const electron = require('electron');
 
 const root = path.resolve(__dirname, '..');
+const parallelDownloadData = Buffer.alloc(12 * 1024 * 1024);
+for (let offset = 0; offset < parallelDownloadData.length; offset += 1024) parallelDownloadData.fill((offset / 1024) % 251, offset, offset + 1024);
+const parallelDownloadRanges = [];
+const progressiveResponses = new Map();
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const listen = (server) => new Promise((resolve, reject) => {
   server.once('error', reject);
@@ -179,6 +183,36 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`document.querySelector('.tab-preview-status').textContent`), '');
     await evaluate(`document.querySelector('.managed-tab.active').dispatchEvent(new MouseEvent('mouseleave'));`);
     const url = `http://127.0.0.1:${port}/`;
+    await evaluate(`navigate(${JSON.stringify(url)})`);
+    await waitFor(() => evaluate(`tabs.get(activeTabId).title === 'Navigation UI test' && !document.querySelector('.managed-tab.loading')`));
+    const progressiveKey = nativeTabs ? 'native' : 'webview';
+    const progressiveUrl = `${url}progressive?mode=${progressiveKey}`;
+    const progressiveTabId = await evaluate('activeTabId');
+    let progressivePage;
+    try {
+      await evaluate(`navigate(${JSON.stringify(`${url}progressive-redirect?mode=${progressiveKey}`)})`);
+      await waitFor(() => progressiveResponses.has(progressiveKey));
+      let progressiveTarget;
+      await waitFor(async () => {
+        const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+        progressiveTarget = targets.find((item) => ['page', 'webview'].includes(item.type) && item.url === progressiveUrl);
+        return Boolean(progressiveTarget);
+      });
+      progressivePage = await connectPage(progressiveTarget);
+      await waitFor(() => progressivePage.evaluate(`Boolean(document.querySelector('#early-content')) && document.readyState === 'loading'`));
+      await waitFor(() => evaluate(`!document.querySelector('.tab-surface:not(.inactive-surface) .navigation-status')`), 5000);
+      await waitFor(() => progressivePage.evaluate(`performance.getEntriesByType('paint').some(entry => entry.name === 'first-contentful-paint')`), 5000);
+      assert.equal(await evaluate(`document.querySelector('.managed-tab.active').classList.contains('loading')`), true);
+      assert.equal(await evaluate('addressInput.value'), progressiveUrl);
+      const otherTabId = await evaluate(`openNewTab('linsoft://start'); activeTabId`);
+      await evaluate(`selectTab(${progressiveTabId})`);
+      assert.equal(await evaluate(`!document.querySelector('.tab-surface:not(.inactive-surface) .navigation-status') && document.querySelector('.managed-tab.active').classList.contains('loading')`), true);
+      await evaluate(`closeTab(${otherTabId})`);
+    } finally {
+      progressivePage?.socket.close();
+      progressiveResponses.get(progressiveKey)?.end('/* delayed script */');
+      progressiveResponses.delete(progressiveKey);
+    }
     await evaluate(`navigate(${JSON.stringify(url)})`);
     await waitFor(() => evaluate(`tabs.get(activeTabId).title === 'Navigation UI test' && !document.querySelector('.navigation-status') && !document.querySelector('.managed-tab.loading')`));
     assert.equal(await evaluate(`document.querySelector('.managed-tab.active').hasAttribute('title')`), false);
@@ -406,20 +440,43 @@ async function testEngine(nativeTabs, port) {
     assert.equal(await evaluate(`document.querySelector('[data-setting-toggle="adBlock"]').classList.contains('on')`), true);
     await evaluate(`document.querySelector('[data-settings-section="general"]').click();`);
     await evaluate(`document.querySelector('[data-groups-open="false"]').click();`);
+    assert.equal(await evaluate(`document.querySelector('.settings-update-brand img').naturalWidth > 0`), true);
+    await evaluate(`renderUpdateNotice({status:'available',version:'9.9.9'});`);
+    assert.equal(await evaluate(`!updateNotice.hidden && updateNotice.dataset.updateStatus === 'available' && updateNotice.querySelector('img').naturalWidth > 0`), true);
+    assert.equal(await evaluate(`updateNoticeAction.textContent`), 'Stiahnuť');
+    await evaluate(`renderUpdateNotice({status:'downloading',version:'9.9.9',percent:47});`);
+    assert.equal(await evaluate(`!updateProgress.hidden && updateProgress.value === 47 && updateProgress.getAttribute('aria-label') === 'Priebeh sťahovania aktualizácie' && updateNoticeAction.disabled`), true);
+    await evaluate(`renderUpdateNotice({status:'downloaded',version:'9.9.9'});`);
+    assert.equal(await evaluate(`updateProgress.hidden && updateNoticeAction.textContent === 'Reštartovať' && !updateNoticeAction.disabled`), true);
+    await evaluate(`renderUpdateNotice({status:'idle'});`);
+    assert.equal(await evaluate(`updateNotice.hidden`), true);
     await evaluate(`renderSettingsUpdateState({status:'checking'});`);
     assert.equal(await evaluate(`document.querySelector('[data-update-action]').disabled`), true);
     assert.equal(await evaluate(`document.querySelector('.settings-update-status').getAttribute('aria-busy')`), 'true');
+    assert.equal(await evaluate(`document.querySelector('[data-update-badge]').textContent`), 'Kontroluje sa');
+    assert.equal(await evaluate(`document.querySelector('[data-update-download]').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-update-checked]').textContent`), 'Čas poslednej kontroly nie je dostupný.');
     await evaluate(`renderSettingsUpdateState({status:'downloading',percent:47});`);
     assert.equal(await evaluate(`document.querySelector('.settings-update-progress').value`), 47);
     assert.equal(await evaluate(`document.querySelector('.settings-update-progress').hidden`), false);
+    assert.equal(await evaluate(`!document.querySelector('[data-update-download]').hidden && document.querySelector('[data-update-percent]').textContent === '47 %'`), true);
     await evaluate(`document.querySelector('#autoUpdateCheckToggle').click();`);
     assert.equal(await evaluate(`document.querySelector('[data-update-note]').textContent`), 'Sťahuje sa aktualizácia: 47 %.');
     await evaluate(`document.querySelector('#autoUpdateCheckToggle').click();`);
+    assert.equal(await evaluate(`document.querySelector('#autoUpdateInstallToggle').getAttribute('aria-checked')`), 'false');
+    await evaluate(`document.querySelector('#autoUpdateInstallToggle').click();`);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-settings')).autoUpdateInstall`), true);
+    assert.equal(await evaluate(`document.querySelector('#autoUpdateInstallToggle').getAttribute('aria-checked')`), 'true');
+    assert.equal(await evaluate(`document.querySelector('.settings-actions').classList.contains('has-changes')`), false);
+    await evaluate(`document.querySelector('#autoUpdateInstallToggle').click();`);
+    assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-settings')).autoUpdateInstall`), false);
     await evaluate(`renderSettingsUpdateState({status:'downloading',percent:150});`);
     assert.equal(await evaluate(`document.querySelector('.settings-update-progress').value`), 100);
+    assert.equal(await evaluate(`document.querySelector('[data-update-percent]').textContent`), '100 %');
     await evaluate(`renderSettingsUpdateState({status:'downloaded',version:'2.0.31'});`);
     assert.equal(await evaluate(`document.querySelector('[data-update-action]').dataset.updateAction`), 'install');
     assert.equal(await evaluate(`document.querySelector('.settings-update-progress').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-update-badge]').textContent === 'Pripravená' && document.querySelector('[data-update-download]').hidden`), true);
     await evaluate(`renderSettingsUpdateState({status:'error',message:'Controlled update failure'});`);
     assert.equal(await evaluate(`document.querySelector('[data-update-note]').textContent`), 'Controlled update failure');
     assert.equal(await evaluate(`document.querySelector('[data-update-action]').disabled`), false);
@@ -551,6 +608,14 @@ async function testEngine(nativeTabs, port) {
     await waitFor(() => evaluate(`![...downloadItems.values()].some(item=>item.status==='Stiahnuté')`));
     assert.equal(await evaluate(`downloadItems.has('active-clear-test') && ![...downloadItems.values()].some(item=>item.status==='Stiahnuté')`), true);
     await evaluate(`window.confirm=window.__originalDownloadConfirm; delete window.__originalDownloadConfirm; downloadItems.delete('active-clear-test'); renderDownloads();`);
+    parallelDownloadRanges.length = 0;
+    await evaluate(`navigate(${JSON.stringify(`${url}parallel-download`)});`);
+    await waitFor(() => evaluate(`Array.from(downloadItems.values()).some(item=>item.fileName==='parallel-test.bin'&&item.status==='Stiahnuté')`));
+    assert.ok(parallelDownloadRanges.some((range) => range.startsWith('bytes=')), 'Expected Chromium to request parallel byte ranges');
+    assert.deepEqual(fs.readFileSync(path.join(profile, 'parallel-test.bin')), parallelDownloadData);
+    await evaluate(`navigate(${JSON.stringify(`${url}download-without-ranges`)});`);
+    await waitFor(() => evaluate(`Array.from(downloadItems.values()).some(item=>item.fileName==='single-test.bin'&&item.status==='Stiahnuté')`));
+    assert.deepEqual(fs.readFileSync(path.join(profile, 'single-test.bin')), parallelDownloadData);
     assert.equal(await evaluate(`JSON.parse(localStorage.getItem('linsoft-settings')).home`), 'https://saved.invalid/');
     const previousTab = await evaluate('activeTabId');
     const keyboardTab = await evaluate(`openNewTab('linsoft://start'); activeTabId`);
@@ -702,7 +767,7 @@ async function testEngine(nativeTabs, port) {
     console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: actual maximize/restore, always-on-top and full-screen window state synchronization passed`);
     console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: tab keyboard navigation, middle-click closing and pinned/locked protection passed`);
     console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: settings search, draft preservation, departure/close guards, save/discard and VPN status passed`);
-    console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: VPN button gating, remembered groups, real local download and unknown-size progress passed`);
+    console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: VPN button gating, remembered groups, parallel download integrity and unknown-size progress passed`);
     console.log(`${nativeTabs ? 'Native tabs' : 'Webview'}: 15-second warning, stop, tab isolation, Home, error details, Tor states and cancellation passed`);
 
     const transferUrl = `${url}transfer`;
@@ -822,6 +887,22 @@ async function testEngine(nativeTabs, port) {
 
 const server = http.createServer((req, res) => {
   if (req.url === '/pending' || req.url === '/headers') return;
+  if (req.url.startsWith('/progressive-redirect?')) {
+    res.writeHead(302, { Location: req.url.replace('/progressive-redirect?', '/progressive?') });
+    return res.end();
+  }
+  if (req.url.startsWith('/progressive?')) {
+    const mode = new URL(req.url, 'http://127.0.0.1').searchParams.get('mode');
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(`<!doctype html><title>Progressive page</title><p id="early-content">Content before the slow script</p><script src="/progressive-blocker?mode=${mode}"></script>`);
+  }
+  if (req.url.startsWith('/progressive-blocker?')) {
+    const mode = new URL(req.url, 'http://127.0.0.1').searchParams.get('mode');
+    res.writeHead(200, { 'Content-Type': 'application/javascript' });
+    progressiveResponses.set(mode, res);
+    res.on('close', () => { if (progressiveResponses.get(mode) === res) progressiveResponses.delete(mode); });
+    return;
+  }
   if (req.url === '/favicon.svg') {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
     return res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#4c9acf"/><text x="8" y="23" fill="#fff" font-size="21">T</text></svg>');
@@ -837,6 +918,39 @@ const server = http.createServer((req, res) => {
   if (req.url === '/download') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="linsoft-test.txt"', 'Content-Length': Buffer.byteLength('Linsoft download test') });
     return res.end('Linsoft download test');
+  }
+  if (req.url === '/parallel-download') {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    const start = match ? Number(match[1]) : 0;
+    const end = match && match[2] ? Math.min(Number(match[2]), parallelDownloadData.length - 1) : parallelDownloadData.length - 1;
+    parallelDownloadRanges.push(req.headers.range || 'full');
+    res.writeHead(match ? 206 : 200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment; filename="parallel-test.bin"',
+      'Content-Length': end - start + 1,
+      'Accept-Ranges': 'bytes',
+      ETag: '"linsoft-parallel-test"',
+      ...(match ? { 'Content-Range': `bytes ${start}-${end}/${parallelDownloadData.length}` } : {})
+    });
+    let position = start;
+    const timer = setInterval(() => {
+      const next = Math.min(end + 1, position + 65536);
+      res.write(parallelDownloadData.subarray(position, next));
+      position = next;
+      if (position > end) { clearInterval(timer); res.end(); }
+    }, 50);
+    res.on('close', () => clearInterval(timer));
+    return;
+  }
+  if (req.url === '/download-without-ranges') {
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment; filename="single-test.bin"',
+      'Content-Length': parallelDownloadData.length,
+      'Accept-Ranges': 'none',
+      ETag: '"linsoft-single-test"'
+    });
+    return res.end(parallelDownloadData);
   }
   res.writeHead(200, { 'Content-Type': 'text/html' });
   res.end(`<!doctype html><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Navigation UI test</title><h1>Loaded website</h1>${req.url === '/slow' ? '<img src="/pending">' : ''}`);

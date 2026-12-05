@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, Menu, shell, session, ipcMain, dialog, screen, safeStorage, clipboard, nativeImage, systemPreferences } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, shell, session, ipcMain, dialog, screen, safeStorage, clipboard, nativeImage, systemPreferences, powerMonitor } = require('electron');
 const { spawn } = require('node:child_process');
 const http = require('node:http');
 const net = require('node:net');
@@ -16,8 +16,11 @@ const { TabTransferRegistry } = require('./lib/tab-transfer-registry.cjs');
 const { CertificateApprovalRegistry } = require('./lib/certificate-approval.cjs');
 const { getCertificateWarningDetails, isLocalCertificateHost } = require('./lib/certificate-warning.cjs');
 const { isGoogleSignInPopup } = require('./lib/google-signin.cjs');
+const { createAutomaticUpdateController } = require('./lib/automatic-update.cjs');
 const browserName = 'Linsoft Browser';
 app.setName(browserName);
+const enabledChromiumFeatures = app.commandLine.getSwitchValue('enable-features');
+app.commandLine.appendSwitch('enable-features', [enabledChromiumFeatures, 'ParallelDownloading'].filter(Boolean).join(','));
 app.setAppUserModelId('sk.linsoft.browser');
 // Set by Linsoft Runtime when the browser is started from an installed .lsr package.
 const lsaHost = globalThis.linsoftLsaHost || null;
@@ -25,6 +28,9 @@ const isPackagedBuild = !lsaHost && app.isPackaged && process.env.LINSOFT_DEV_LA
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch { autoUpdater = null; }
 let updateState = { status: 'idle' };
+let updateDownloadPromise = null;
+let updateWarningWindow = null;
+let updateWarningCallbacks = null;
 const experimentalNativeTabs = process.env.LINSOFT_NATIVE_TABS === '1';
 const isLinux = process.platform === 'linux';
 const browserUserAgent = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 LinsoftBrowser/${app.getVersion()}`;
@@ -72,7 +78,104 @@ function publishUpdateState(state) {
   for (const window of browserWindows) {
     if (!window.isDestroyed()) window.webContents.send('update-state', state);
   }
+  automaticUpdate.update(state);
 }
+
+function closeUpdateWarning() {
+  const warning = updateWarningWindow;
+  updateWarningWindow = null;
+  updateWarningCallbacks = null;
+  if (warning && !warning.isDestroyed()) warning.destroy();
+}
+
+function showUpdateWarning(callbacks) {
+  const warning = new BrowserWindow({
+    width: 460, height: 380, resizable: false, show: false, alwaysOnTop: true,
+    title: 'Aktualizácia Linsoft Browser',
+    icon: path.join(__dirname, 'assets', 'linsoft-icon.ico'),
+    webPreferences: { preload: path.join(__dirname, 'update-warning-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+  });
+  updateWarningWindow = warning;
+  updateWarningCallbacks = callbacks;
+  warning.on('close', (event) => { event.preventDefault(); callbacks.onPostpone(); });
+  warning.webContents.on('render-process-gone', (_event, details) => {
+    if (updateWarningWindow !== warning) return;
+    console.error('Linsoft Browser update warning renderer stopped:', details.reason);
+    callbacks.onPostpone();
+    publishUpdateState({ ...updateState, message: 'Upozornenie na automatický reštart sa nepodarilo zobraziť. Aktualizáciu môžeš nainštalovať ručne.' });
+  });
+  warning.webContents.on('did-fail-load', (_event, code, description) => {
+    if (updateWarningWindow !== warning) return;
+    console.error('Linsoft Browser update warning failed to load:', code, description);
+    callbacks.onPostpone();
+    publishUpdateState({ ...updateState, message: 'Upozornenie na automatický reštart sa nepodarilo zobraziť. Aktualizáciu môžeš nainštalovať ručne.' });
+  });
+  warning.loadFile(path.join(__dirname, 'update-warning.html')).then(() => {
+    if (warning.isDestroyed() || updateWarningWindow !== warning) return;
+    warning.webContents.send('update-warning-start', { version: callbacks.version, deadline: Date.now() + 60000 });
+    warning.show();
+    warning.focus();
+    callbacks.onReady();
+  }).catch((error) => {
+    if (updateWarningWindow !== warning) return;
+    console.error('Linsoft Browser update warning failed:', error);
+    callbacks.onPostpone();
+    publishUpdateState({ ...updateState, message: 'Upozornenie na automatický reštart sa nepodarilo zobraziť. Aktualizáciu môžeš nainštalovať ručne.' });
+  });
+}
+
+function installDownloadedUpdate(automatic = false) {
+  if (updateState.status !== 'downloaded') return;
+  if (automatic) for (const window of browserWindows) window.__closeConfirmed = true;
+  if (lsaHost) lsaHost.restartToUpdate();
+  else if (autoUpdater && automatic) autoUpdater.quitAndInstall(true, true);
+  else if (autoUpdater) autoUpdater.quitAndInstall();
+}
+
+async function downloadWindowsUpdate() {
+  if (updateDownloadPromise) return updateDownloadPromise;
+  if (updateState.status === 'downloaded') return { ok: true };
+  if (!autoUpdater || !isPackagedBuild || process.platform !== 'win32') {
+    return { ok: false, status: 'unavailable', message: 'Aktualizácie sú dostupné iba v nainštalovanej verzii pre Windows.' };
+  }
+  if (updateState.status !== 'available') {
+    return { ok: false, status: 'error', message: 'Nie je dostupná aktualizácia na stiahnutie.' };
+  }
+  const version = updateState.version;
+  publishUpdateState({ status: 'downloading', version, percent: 0 });
+  updateDownloadPromise = (async () => {
+    try {
+      await autoUpdater.downloadUpdate();
+      return { ok: true };
+    } catch (error) {
+      const state = { ...formatUpdateFailure(error), checkedAt: Date.now() };
+      console.error('Linsoft Browser update download failed:', error);
+      publishUpdateState(state);
+      return state;
+    } finally {
+      updateDownloadPromise = null;
+    }
+  })();
+  return updateDownloadPromise;
+}
+
+const automaticUpdate = createAutomaticUpdateController({
+  download: downloadWindowsUpdate,
+  showWarning: showUpdateWarning,
+  closeWarning: closeUpdateWarning,
+  install: () => installDownloadedUpdate(true),
+  onError: (error) => {
+    console.error('Linsoft Browser automatic update failed:', error);
+    if (updateState.status === 'downloaded') publishUpdateState({ ...updateState, message: 'Upozornenie na automatický reštart sa nepodarilo zobraziť. Aktualizáciu môžeš nainštalovať ručne.' });
+    else publishUpdateState({ ...formatUpdateFailure(error), checkedAt: Date.now() });
+  }
+});
+
+ipcMain.on('update-warning-choice', (event, choice) => {
+  if (!updateWarningWindow || event.sender !== updateWarningWindow.webContents || !updateWarningCallbacks) return;
+  if (choice === 'later') updateWarningCallbacks.onPostpone();
+  else if (choice === 'install') updateWarningCallbacks.onInstall();
+});
 
 async function checkLsaUpdate() {
   try {
@@ -117,7 +220,7 @@ function setupAutoUpdater() {
   autoUpdater.on('update-not-available', (info) => publishUpdateState({ status: 'latest', version: info.version, checkedAt: Date.now() }));
   autoUpdater.on('download-progress', (progress) => publishUpdateState({ status: 'downloading', version: updateState.version, percent: Math.round(progress.percent || 0) }));
   autoUpdater.on('update-downloaded', (info) => publishUpdateState({ status: 'downloaded', version: info.version }));
-  autoUpdater.on('error', (error) => { console.warn('Linsoft Browser update check failed:', error.message); publishUpdateState({ ...formatUpdateFailure(error), checkedAt: Date.now() }); });
+  autoUpdater.on('error', (error) => { for (const window of browserWindows) window.__closeConfirmed = false; console.warn('Linsoft Browser update check failed:', error.message); publishUpdateState({ ...formatUpdateFailure(error), checkedAt: Date.now() }); });
 
   const checkForUpdates = () => {
     if (!canAutoCheckForUpdates({ isPackaged: isPackagedBuild, platform: process.platform, enabled: browserPreferences.autoUpdateCheck, status: updateState.status })) return;
@@ -470,6 +573,7 @@ const browserPreferences = {
   spellcheckLanguages: null,
   clearExit: false,
   autoUpdateCheck: true,
+  autoUpdateInstall: false,
   autoUsbCamera: false,
   httpsOnly: false,
   fingerprintProtection: true,
@@ -1047,6 +1151,7 @@ function createWindow(initialUrl = 'linsoft://start', { guest = false, sessionId
     window.__nativeTabs?.destroyAll();
     browserWindows.delete(window);
     if (mainWindow === window) mainWindow = browserWindows.values().next().value || null;
+    if (browserWindows.size === 0 && updateWarningWindow) automaticUpdate.postpone();
   });
   mainWindow = window;
 }
@@ -1127,11 +1232,12 @@ ipcMain.handle('download-clear', () => {
 ipcMain.handle('set-browser-preferences', (event, preferences) => {
   if (!preferences || typeof preferences !== 'object') return { ok: false };
   const enablingAutoUpdates = browserPreferences.autoUpdateCheck === false && preferences.autoUpdateCheck === true;
+  const ownerWindow = BrowserWindow.fromWebContents(event.sender);
   for (const key of Object.keys(browserPreferences)) {
+    if (['autoUpdateCheck', 'autoUpdateInstall'].includes(key) && ownerWindow?.__guest === true) continue;
     if (typeof preferences[key] === typeof browserPreferences[key]) browserPreferences[key] = preferences[key];
   }
   if (preferences.spellcheckLanguages === null || Array.isArray(preferences.spellcheckLanguages)) {
-    const ownerWindow = BrowserWindow.fromWebContents(event.sender);
     const spellSession = ownerWindow?.webContents.session || event.sender.session;
     const availableLanguages = spellSession.availableSpellCheckerLanguages || [];
     const requestedLanguages = Array.isArray(preferences.spellcheckLanguages) ? preferences.spellcheckLanguages : ['sk-SK', 'sk', 'en-US', 'en-GB', 'en'];
@@ -1139,6 +1245,7 @@ ipcMain.handle('set-browser-preferences', (event, preferences) => {
     browserPreferences.spellcheckLanguages = Array.isArray(preferences.spellcheckLanguages) ? selectedLanguages : null;
     spellSession.setSpellCheckerLanguages(selectedLanguages);
   }
+  automaticUpdate.setEnabled(browserPreferences.autoUpdateInstall && isPackagedBuild && process.platform === 'win32');
   if (enablingAutoUpdates && autoUpdater && canAutoCheckForUpdates({ isPackaged: isPackagedBuild, platform: process.platform, enabled: browserPreferences.autoUpdateCheck, status: updateState.status })) autoUpdater.checkForUpdates().catch(() => {});
   return { ok: true };
 });
@@ -1354,10 +1461,22 @@ ipcMain.handle('update-state', () => updateState);
 ipcMain.handle('update-check', async () => {
   if (lsaHost) return checkLsaUpdate();
   if (!autoUpdater || !isPackagedBuild) return { ok: false, status: 'unavailable', message: 'Aktualizácie sú dostupné iba v nainštalovanej verzii.' };
-  try { autoUpdater.autoDownload = false; autoUpdater.autoInstallOnAppQuit = true; const result = await autoUpdater.checkForUpdates(); const state = { ...getUpdateStatus(app.getVersion(), result?.updateInfo), checkedAt: Date.now() }; publishUpdateState(state); return { ok: true, ...state }; } catch (error) { const state = { ...formatUpdateFailure(error), checkedAt: Date.now() }; publishUpdateState(state); return state; }
+  try { autoUpdater.autoDownload = false; autoUpdater.autoInstallOnAppQuit = true; const result = await autoUpdater.checkForUpdates(); const state = ['downloading', 'downloaded'].includes(updateState.status) ? updateState : { ...getUpdateStatus(app.getVersion(), result?.updateInfo), checkedAt: Date.now() }; publishUpdateState(state); return { ok: true, ...state }; } catch (error) { const state = { ...formatUpdateFailure(error), checkedAt: Date.now() }; publishUpdateState(state); return state; }
 });
-ipcMain.handle('update-download', async () => { if (lsaHost) return downloadLsaUpdate(); if (!autoUpdater) return { ok: false }; try { await autoUpdater.downloadUpdate(); return { ok: true }; } catch (error) { return formatUpdateFailure(error); } });
-ipcMain.on('update-install', () => { if (lsaHost) lsaHost.restartToUpdate(); else if (autoUpdater) autoUpdater.quitAndInstall(); });
+ipcMain.handle('update-download', async () => {
+  if (lsaHost) return downloadLsaUpdate();
+  if (process.platform !== 'win32') {
+    if (!autoUpdater) return { ok: false };
+    try { await autoUpdater.downloadUpdate(); return { ok: true }; }
+    catch (error) { return formatUpdateFailure(error); }
+  }
+  return downloadWindowsUpdate();
+});
+ipcMain.on('update-install', () => { automaticUpdate.postpone(); installDownloadedUpdate(); });
+ipcMain.on('update-postpone', (event) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  if (owner?.webContents === event.sender && owner.__guest !== true) automaticUpdate.postpone();
+});
 ipcMain.handle('password-list', (event) => isGuestWebContents(event.sender) ? [] : passwordVault.map(({ id, hostname, username, createdAt, updatedAt }) => ({ id, hostname, username, createdAt, updatedAt })));
 ipcMain.handle('password-get', (event, id) => { if (isGuestWebContents(event.sender)) return null; const entry = passwordVault.find((item) => item.id === id); return entry ? { hostname: entry.hostname, username: entry.username, password: entry.password } : null; });
 ipcMain.handle('password-save', (event, entry) => {
@@ -2583,7 +2702,6 @@ ipcMain.handle('openvpn-status', () => openVpnStatus);
 
 app.whenReady().then(() => {
   if (process.platform === 'win32' || process.platform === 'linux') app.setAsDefaultProtocolClient('linsoft');
-  app.commandLine.appendSwitch('enable-features', 'ParallelDownloading');
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     if (browserPreferences.trackingProtection && details.url.startsWith('http')) {
@@ -2746,6 +2864,7 @@ app.whenReady().then(() => {
       sendUpdate(status, received, total);
     });
   });
+  for (const event of ['suspend', 'lock-screen']) powerMonitor.on(event, () => { if (updateWarningWindow) automaticUpdate.postpone(); });
   setupAutoUpdater();
   if (hasLock) createWindow(startupUrlFromArgs(process.argv));
   app.on('activate', () => {

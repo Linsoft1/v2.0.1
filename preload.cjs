@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('linsoftBrowser', {
   checkForUpdates: () => ipcRenderer.invoke('update-check'),
   downloadUpdate: () => ipcRenderer.invoke('update-download'),
   installUpdate: () => ipcRenderer.send('update-install'),
+  postponeUpdate: () => ipcRenderer.send('update-postpone'),
   clearCache: () => ipcRenderer.invoke('clear-cache'),
     savePagePdf: (webContentsId) => ipcRenderer.invoke('save-page-pdf', webContentsId),
     capturePage: (webContentsId) => ipcRenderer.invoke('capture-page', webContentsId),

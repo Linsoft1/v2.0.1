@@ -88,11 +88,12 @@
     <button id="pageFindClose" type="button" aria-label="Zavrieť hľadanie" title="Zavrieť (Esc)">×</button>
   </aside>
   <aside class="update-notice" id="updateNotice" role="status" aria-live="polite" hidden>
-    <span class="update-notice-icon" aria-hidden="true">↑</span>
+    <span class="update-notice-icon"><img src="assets/linsoft-icon.svg" alt="" width="42" height="42"></span>
     <div class="update-notice-copy">
+      <span class="update-notice-label">LINSOFT BROWSER · AKTUALIZÁCIA</span>
       <strong id="updateNoticeTitle">Aktualizácia Linsoft Browser</strong>
       <p id="updateNoticeText"></p>
-      <div class="update-progress" id="updateProgress" hidden><i id="updateProgressBar"></i></div>
+      <progress class="update-progress" id="updateProgress" max="100" value="0" aria-label="Priebeh sťahovania aktualizácie" hidden></progress>
     </div>
     <div class="update-notice-actions">
       <button class="update-notice-primary" id="updateNoticeAction" type="button">Stiahnuť</button>

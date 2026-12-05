@@ -24,7 +24,7 @@ Linsoft Browser is a desktop browser for Windows and Linux Debian, focused on a 
 - The connection panel lists permissions for the active site. Clearing that site's cookies and storage requires confirmation and is restricted in the main process to the actual active HTTP(S) origin; matching saved permissions are cleared too.
 - Bookmarks and history
 - Home/start page
-- Branded loading and connection-error screens with the Linsoft Browser logo, retry and address-check actions
+- Branded loading and connection-error screens with the Linsoft Browser logo, retry and address-check actions; committed pages can appear before all resources finish loading, while the tab loading indicator remains active
 - Stop loading from the toolbar or loading screen; a per-tab warning appears after 15 seconds and clears when loading stops
 - Connection-error screens offer Home and expandable technical details; onion loading shows the live Tor proxy state (manual proxies are not reported as verified Tor)
 - Web app installation support
@@ -37,8 +37,11 @@ Linsoft Browser is a desktop browser for Windows and Linux Debian, focused on a 
 - The Settings logo has a softly glowing light ring that follows its rounded frame; reduced-motion preferences keep it static.
 - About uses the official Linsoft logo with the same light frame in a responsive app identity card.
 - License terms in About are presented as numbered, responsive blocks with larger text, headings and framed icons, without changing the existing terms.
-- Updates includes a branded installed-version card, explicit checking/error/ready states and an accessible download progress bar. Preview and development builds report update unavailability rather than claiming to be current; installation requires the packaged Windows app.
+- Updates includes a branded installed-version card and notification, explicit checking/error/ready states and accessible download progress. Preview and development builds report update unavailability rather than claiming to be current; installation requires the packaged Windows app.
 - Update states use distinct icons and accents, errors offer retry, and the last check time is displayed when supplied by the updater.
+- In the installed Windows build, optional automatic installation downloads available updates and displays a 60-second restart warning. It is off by default and requires automatic checking for scheduled checks; the restart can be postponed for the current version and is also postponed if the computer sleeps or locks while the warning is open. Unsaved website data and additional windows may not be restored. An update postponed this way may still install when the app is closed, as before. Linsoft Runtime uses its separate update flow.
+- Chromium parallel downloading is enabled before startup for eligible website downloads. Actual speed depends on the server and connection; application updates use a separate updater.
+- Run `npm run test:auto-update` on Windows for an isolated Electron integration test using a simulated updater; it does not install a real update.
 - Advanced settings are grouped into protection, downloads, tabs, language/measurement tools and Tor/proxy, with keyboard-accessible section shortcuts. Existing controls retain their save and immediate-action behavior.
 - Advanced groups can be collapsed individually or all at once without losing edits. Search results and section shortcuts reopen the relevant group automatically.
 - Tor/proxy has separate live connection cards, labeled SOCKS fields and a distinct hosting section. Manual proxy actions apply immediately; hosting shares the selected folder independently of Tor browsing.

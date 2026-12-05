@@ -1,6 +1,6 @@
 {
   "name": "linsoft-browser",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Linsoft Browser 2.1 — cross-platform web browser for Windows and Debian Linux",
   "main": "main.cjs",
   "productName": "Linsoft Browser",
@@ -26,9 +26,10 @@
     "build:runtime:linux": "electron-builder --config runtime/electron-builder.json --linux --dir && node tools/build-runtime-deb.cjs",
     "runtime": "electron runtime",
     "test:lsr": "node tools/test-lsr.cjs",
-    "test": "node tools/validate-project.cjs && node --test tests/browser-policies.test.cjs tests/certificate-approval.test.cjs tests/certificate-warning.test.cjs tests/installer-policy.test.cjs tests/linux-installer-policy.test.cjs tests/lsr-format.test.cjs tests/lsr-store.test.cjs tests/native-tab-manager.test.cjs tests/openvpn-controls.test.cjs tests/tab-state.test.cjs tests/tab-transfer-registry.test.cjs tests/tor-hosting.test.cjs tests/tor-chat-protocol.test.cjs tests/usb-camera.test.cjs",
+    "test": "node tools/validate-project.cjs && node --test tests/automatic-update.test.cjs tests/browser-policies.test.cjs tests/certificate-approval.test.cjs tests/certificate-warning.test.cjs tests/installer-policy.test.cjs tests/linux-installer-policy.test.cjs tests/lsr-format.test.cjs tests/lsr-store.test.cjs tests/native-tab-manager.test.cjs tests/openvpn-controls.test.cjs tests/tab-state.test.cjs tests/tab-transfer-registry.test.cjs tests/tor-hosting.test.cjs tests/tor-chat-protocol.test.cjs tests/usb-camera.test.cjs",
     "test:tor": "node tools/test-tor-hosting.cjs",
     "test:navigation": "node tools/test-navigation.cjs",
+    "test:auto-update": "node tools/test-auto-update.cjs",
     "make-icon": "node scripts/make-icon.cjs"
   },
   "devDependencies": {
@@ -53,6 +54,9 @@
       "app.js",
       "main.cjs",
       "preload.cjs",
+      "update-warning.html",
+      "update-warning.js",
+      "update-warning-preload.cjs",
       "package.json",
       "LICENSE",
       "lib/**/*",

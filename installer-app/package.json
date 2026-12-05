@@ -1,6 +1,6 @@
 {
   "name": "linsoft-browser-installer",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "productName": "Linsoft Browser Setup",
   "description": "Linsoft Browser desktop installer",
   "main": "main.cjs",

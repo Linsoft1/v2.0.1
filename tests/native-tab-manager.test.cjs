@@ -101,7 +101,7 @@ test('native tab manager activates one view and preserves its bounds', () => {
   assert.equal(manager.views.get(2), undefined);
 });
 
-test('native loading screen hides only main-frame navigation until the document is ready', () => {
+test('native loading screen reveals a committed main-frame document before DOM ready', () => {
   const events = [];
   const manager = new NativeTabManager({
     window: { contentView: { addChildView() {}, removeChildView() {} } },
@@ -111,6 +111,13 @@ test('native loading screen hides only main-frame navigation until the document 
   });
   const view = manager.load(1, 'https://example.com');
   assert.equal(view.visible, false);
+  view.webContents.emit('did-start-navigation', {}, 'https://example.com/frame', false, false);
+  view.webContents.emit('did-navigate-in-page', {}, 'https://example.com/#section');
+  assert.equal(view.visible, false);
+  view.webContents.emit('did-navigate', {}, 'https://example.com');
+  assert.equal(view.visible, true);
+  assert.equal(view.__navigationPending, true);
+  assert.equal(events.at(-1)[1], 'document-committed');
   view.webContents.emit('dom-ready');
   assert.equal(view.visible, true);
   assert.equal(events.at(-1)[1], 'document-ready');
@@ -120,6 +127,7 @@ test('native loading screen hides only main-frame navigation until the document 
   view.webContents.emit('did-start-navigation', {}, 'https://example.org', false, true);
   assert.equal(view.visible, false);
   view.webContents.emit('did-fail-load', {}, -105, 'NAME_NOT_RESOLVED', 'https://example.org', true);
+  view.webContents.emit('did-navigate', {}, 'https://example.org');
   view.webContents.emit('dom-ready');
   view.webContents.emit('did-stop-loading');
   manager.activate(1);

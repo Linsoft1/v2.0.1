@@ -683,10 +683,22 @@ const defaultStartFavorites = [
   { title: 'GitHub', url: 'https://github.com' },
   { title: 'Správy', url: 'https://news.google.com' }
 ];
-const defaultSettings = { theme: 'dark', compact: false, uiFontScale: 'normal', startShowWeather: true, startShowFavorites: true, startShowFooter: true, startHiddenFavorites: [], startup: 'start', home: 'linsoft://start', search: 'Google', safe: true, popups: true, tracking: false, trackingProtection: true, downloads: 'Downloads', downloadFolderPath: '', askDownload: false, adBlock: true, clearExit: false, restoreTabs: true, suspendInactiveTabs: true, confirmClose: true, camera: false, autoUsbCamera: false, microphone: false, webNotifications: false, showBookmarksBar: false, showToolbarTools: false, spellcheckLanguages: null, autoUpdateCheck: true };
+const defaultSettings = { theme: 'dark', compact: false, uiFontScale: 'normal', startShowWeather: true, startShowFavorites: true, startShowFooter: true, startHiddenFavorites: [], startup: 'start', home: 'linsoft://start', search: 'Google', safe: true, popups: true, tracking: false, trackingProtection: true, downloads: 'Downloads', downloadFolderPath: '', askDownload: false, adBlock: true, clearExit: false, restoreTabs: true, suspendInactiveTabs: true, confirmClose: true, camera: false, autoUsbCamera: false, microphone: false, webNotifications: false, showBookmarksBar: false, showToolbarTools: false, spellcheckLanguages: null, autoUpdateCheck: true, autoUpdateInstall: false };
 let settingsFromStorage = {};
 try { settingsFromStorage = JSON.parse(localStorage.getItem('linsoft-settings') || '{}'); } catch { settingsFromStorage = {}; }
 const settingsState = Object.assign({}, defaultSettings, settingsFromStorage);
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'linsoft-settings') return;
+  try {
+    const stored = JSON.parse(event.newValue || '{}');
+    settingsState.autoUpdateCheck = stored.autoUpdateCheck !== false;
+    settingsState.autoUpdateInstall = stored.autoUpdateInstall === true;
+    document.querySelectorAll('[data-setting-toggle="autoUpdateCheck"], [data-setting-toggle="autoUpdateInstall"]').forEach((toggle) => {
+      toggle.classList.toggle('on', settingsState[toggle.dataset.settingToggle]);
+      toggle.setAttribute('aria-checked', String(toggle.classList.contains('on')));
+    });
+  } catch (error) { console.error('Linsoft Browser could not synchronize update preferences:', error); }
+});
 const startWallpaperPresets = [
   { id: 'aurora', name: 'Polárna žiara', background: 'radial-gradient(ellipse at 18% 18%,rgba(46,205,181,.35),transparent 38%),radial-gradient(ellipse at 82% 25%,rgba(117,92,245,.38),transparent 40%),linear-gradient(135deg,#071827 0%,#123b4c 48%,#18234a 100%)' },
   { id: 'ocean', name: 'Modrý horizont', background: 'radial-gradient(ellipse at 70% 8%,rgba(52,163,231,.42),transparent 42%),radial-gradient(ellipse at 14% 82%,rgba(22,195,173,.25),transparent 38%),linear-gradient(135deg,#071a35 0%,#0d3d5b 50%,#13274d 100%)' },
@@ -3038,11 +3050,17 @@ function getBrowserPreferencesFromSettings() {
     webNotifications: settingsState.webNotifications,
     spellcheckLanguages: settingsState.spellcheckLanguages,
     clearExit: settingsState.clearExit,
-    autoUpdateCheck: settingsState.autoUpdateCheck
+    autoUpdateCheck: settingsState.autoUpdateCheck,
+    autoUpdateInstall: settingsState.autoUpdateInstall
   };
 }
 
-function saveSettings() {
+function saveSettings(changedUpdatePreference = '') {
+  try {
+    const saved = JSON.parse(localStorage.getItem('linsoft-settings') || '{}');
+    if (changedUpdatePreference !== 'autoUpdateCheck' && changedUpdatePreference !== 'reset') settingsState.autoUpdateCheck = saved.autoUpdateCheck !== false;
+    if (changedUpdatePreference !== 'autoUpdateInstall' && changedUpdatePreference !== 'reset') settingsState.autoUpdateInstall = saved.autoUpdateInstall === true;
+  } catch (error) { console.error('Linsoft Browser could not read automatic update preferences:', error); }
   localStorage.setItem('linsoft-settings', JSON.stringify(settingsState));
   applyTheme();
   const preferenceUpdate = window.linsoftBrowser?.setBrowserPreferences(getBrowserPreferencesFromSettings());
@@ -3338,9 +3356,9 @@ function openSettings(section = 'general') {
   addUpdateCheck();
   surface.querySelectorAll('[data-settings-section]').forEach((button) => button.addEventListener('click', () => { surface.querySelectorAll('[data-settings-section]').forEach((item) => item.classList.toggle('active', item === button)); surface.querySelectorAll('[data-settings-panel]').forEach((panel) => panel.hidden = panel.dataset.settingsPanel !== button.dataset.settingsSection); }));
   surface.querySelector(`[data-settings-section="${section}"]`).click();
-  surface.querySelectorAll('[data-setting-toggle]').forEach((toggle) => toggle.addEventListener('click', () => { toggle.classList.toggle('on'); if (toggle.dataset.settingToggle === 'autoUpdateCheck') { settingsState.autoUpdateCheck = toggle.classList.contains('on'); saveSettings(); showToast(settingsState.autoUpdateCheck ? 'Automatická kontrola je zapnutá.' : 'Automatická kontrola je vypnutá.'); } }));
+  surface.querySelectorAll('[data-setting-toggle]').forEach((toggle) => toggle.addEventListener('click', () => { toggle.classList.toggle('on'); const key = toggle.dataset.settingToggle; if (key === 'autoUpdateCheck' || key === 'autoUpdateInstall') { settingsState[key] = toggle.classList.contains('on'); saveSettings(key); const label = key === 'autoUpdateCheck' ? 'Automatická kontrola' : 'Automatická inštalácia'; showToast(`${label} je ${settingsState[key] ? 'zapnutá' : 'vypnutá'}.`); } }));
   surface.querySelector('#saveSettings').addEventListener('click', () => { settingsState.startup = startup.value; settingsState.theme = theme.value; settingsState.search = search.value; settingsState.home = home.value.trim() || 'linsoft://start'; settingsState.safe = surface.querySelector('[data-setting-toggle="safe"]').classList.contains('on'); settingsState.popups = surface.querySelector('[data-setting-toggle="popups"]').classList.contains('on'); settingsState.tracking = surface.querySelector('[data-setting-toggle="tracking"]').classList.contains('on'); ['camera', 'autoUsbCamera', 'microphone', 'webNotifications'].forEach((key) => { const toggle = surface.querySelector(`[data-setting-toggle="${key}"]`); if (toggle) settingsState[key] = toggle.classList.contains('on'); }); const spellcheckOptions = surface.querySelector('#spellcheckLanguageOptions'); if (spellcheckOptions?.dataset.ready === 'true') settingsState.spellcheckLanguages = [...spellcheckOptions.querySelectorAll('input:checked')].map((input) => input.value); saveSettings(); showToast('Nastavenia boli uložené.'); });
-  surface.querySelector('#resetSettings').addEventListener('click', () => { localStorage.removeItem('linsoft-settings'); Object.assign(settingsState, defaultSettings); void stopUsbCameraCapture('Kamera bola vypnutá obnovením nastavení.'); saveSettings(); openSettings(section); showToast('Nastavenia boli obnovené.'); });
+  surface.querySelector('#resetSettings').addEventListener('click', () => { localStorage.removeItem('linsoft-settings'); Object.assign(settingsState, defaultSettings); void stopUsbCameraCapture('Kamera bola vypnutá obnovením nastavení.'); saveSettings('reset'); openSettings(section); showToast('Nastavenia boli obnovené.'); });
   surface.querySelector('#clearBrowserData').addEventListener('click', () => { localStorage.removeItem('linsoft-history'); localStorage.removeItem(sessionStorageKey('session')); localStorage.removeItem(sessionStorageKey('active-tab')); localStorage.removeItem(sessionStorageKey('closed-tabs')); localStorage.removeItem('linsoft-bookmarks'); localStorage.removeItem('linsoft-start-favorites'); localStorage.removeItem('linsoft-apps'); savedBookmarks.splice(0); startFavorites.splice(0); installedApps.splice(0); renderSavedBookmarks(); showToast('História a údaje boli vymazané.'); });
   addAdvancedSettings();
   addSecuritySettings();
@@ -3537,7 +3555,7 @@ function enhanceSettingsPage(surface) {
       event.stopPropagation();
     } else if (event.target.closest('#resetSettings')) discard();
   }, true);
-  const staged = [...page.querySelectorAll('#startupSetting, #homeSetting, #searchSetting, #themeSetting, #uiFontScaleSetting, #downloadsSetting, #zoomSetting, [data-start-favorite-visible], [data-setting-toggle]:not([data-setting-toggle="autoUpdateCheck"])')];
+  const staged = [...page.querySelectorAll('#startupSetting, #homeSetting, #searchSetting, #themeSetting, #uiFontScaleSetting, #downloadsSetting, #zoomSetting, [data-start-favorite-visible], [data-setting-toggle]:not([data-setting-toggle="autoUpdateCheck"]):not([data-setting-toggle="autoUpdateInstall"])')];
   page.querySelectorAll('[data-setting-toggle]').forEach((toggle) => {
     if (typeof settingsState[toggle.dataset.settingToggle] === 'boolean') toggle.classList.toggle('on', settingsState[toggle.dataset.settingToggle]);
     toggle.setAttribute('role', 'switch');
@@ -3723,20 +3741,25 @@ function addUpdateCheck() {
   navigation.insertAdjacentHTML('beforeend', '<button data-settings-section="updates">↻ <span>Aktualizácie</span></button>');
   panels.insertAdjacentHTML('beforeend', `<section data-settings-panel="updates" hidden>
     <p class="settings-label">AKTUALIZÁCIE</p><h2>Verzia a aktualizácie</h2>
-    <div class="about-card settings-update-version"><img src="assets/linsoft-icon.svg" alt="Logo Linsoft Browser" width="64" height="64"><div><small>Nainštalovaná verzia</small><strong id="settingsAppVersion">Linsoft Browser</strong><small>Nové verzie prinášajú opravy a vylepšenia prehliadača.</small></div></div>
+    <div class="about-card settings-update-version"><span class="settings-update-brand"><img src="assets/linsoft-icon.svg" alt="Logo Linsoft Browser" width="64" height="64"></span><div><small class="settings-update-eyebrow">LINSOFT BROWSER · AKTUALIZÁCIE</small><strong id="settingsAppVersion">Linsoft Browser</strong><small>Nainštalovaná verzia · Nové verzie prinášajú opravy a vylepšenia prehliadača.</small></div></div>
     <div class="settings-update-status" data-update-status="idle" aria-busy="false">
+      <div class="settings-update-status-top"><span>STAV AKTUALIZÁCIE</span><span class="settings-update-badge" data-update-badge aria-hidden="true">Čaká na kontrolu</span></div>
       <div class="settings-update-status-heading"><span class="settings-update-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-rotate-cw"></use></svg></span><div><h3 data-update-title>Pripravené na kontrolu</h3><p class="update-note" data-update-note role="status">Skontroluj dostupnosť novej verzie.</p></div></div>
-      <progress class="settings-update-progress" max="100" value="0" aria-label="Priebeh sťahovania aktualizácie" hidden></progress>
-      <p class="settings-update-checked" data-update-checked>Kontrola zatiaľ neprebehla.</p>
-      <button class="check-update" data-update-action="check" type="button">Skontrolovať teraz</button>
+      <div class="settings-update-download" data-update-download hidden><div class="settings-update-download-label"><span>Priebeh sťahovania</span><strong data-update-percent aria-hidden="true">0 %</strong></div><progress class="settings-update-progress" max="100" value="0" aria-label="Priebeh sťahovania aktualizácie" hidden></progress></div>
+      <div class="settings-update-footer"><p class="settings-update-checked" data-update-checked>Kontrola zatiaľ neprebehla.</p><button class="check-update" data-update-action="check" type="button">Skontrolovať teraz</button></div>
     </div>
     <div class="setting-card"><div><strong>Automaticky kontrolovať</strong><small>Kontrolovať pri spustení a pravidelne počas používania. Zmena sa uloží okamžite.</small></div><button class="settings-toggle" id="autoUpdateCheckToggle" data-setting-toggle="autoUpdateCheck"><i></i></button></div>
-    <p class="settings-update-help"><svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg><span>Automatické aktualizácie sú dostupné v nainštalovanej verzii pre Windows. Po stiahnutí si vyberieš, kedy aplikáciu reštartovať a aktualizáciu nainštalovať.</span></p>
+    <div class="setting-card"><div><strong>Automaticky inštalovať a reštartovať</strong><small>Po stiahnutí upozorní 60 sekúnd pred reštartom. Reštart môžeš odložiť. Zmena sa uloží okamžite.</small></div><button class="settings-toggle" id="autoUpdateInstallToggle" data-setting-toggle="autoUpdateInstall"><i></i></button></div>
+    <p class="settings-update-help"><svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg><span>Automatická inštalácia je voliteľná a dostupná v nainštalovanej verzii pre Windows. Na automatické vyhľadávanie zapni aj automatickú kontrolu. Ulož si rozpracovanú prácu; ďalšie okná sa nemusia obnoviť.</span></p>
   </section>`);
   const updatePanel = panels.querySelector('[data-settings-panel="updates"]');
   const updateToggle = updatePanel.querySelector('#autoUpdateCheckToggle');
+  const installToggle = updatePanel.querySelector('#autoUpdateInstallToggle');
   const updateButton = updatePanel.querySelector('[data-update-action]');
   updateToggle.classList.toggle('on', settingsState.autoUpdateCheck !== false);
+  installToggle.classList.toggle('on', settingsState.autoUpdateInstall === true);
+  updateToggle.disabled = isGuestWindow;
+  installToggle.disabled = isGuestWindow;
   updateButton.addEventListener('click', async () => {
     try {
       if (updateButton.dataset.updateAction === 'install') return await window.linsoftBrowser?.installUpdate?.();
@@ -3784,23 +3807,28 @@ function renderSettingsUpdateState(state) {
     const progress = panel.querySelector('[data-update-status] progress');
     const titles = { idle: 'Pripravené na kontrolu', checking: 'Kontrolujem aktualizácie', available: 'Nová verzia je dostupná', downloading: 'Sťahovanie aktualizácie', downloaded: 'Pripravené na inštaláciu', latest: 'Používaš najnovšiu verziu', error: 'Aktualizácia zlyhala', unavailable: 'Aktualizácie nie sú dostupné' };
     const icons = { idle: 'rotate-cw', checking: 'rotate-cw', available: 'download', downloading: 'download', downloaded: 'shield-check', latest: 'shield-check', error: 'info', unavailable: 'info' };
+    const badges = { idle: 'Čaká na kontrolu', checking: 'Kontroluje sa', available: 'Dostupná verzia', downloading: 'Sťahuje sa', downloaded: 'Pripravená', latest: 'Aktuálna', error: 'Chyba', unavailable: 'Nedostupné' };
     const percent = Number.isFinite(Number(state.percent)) ? Math.max(0, Math.min(100, Number(state.percent))) : 0;
     statusCard.dataset.updateStatus = state.status;
     statusCard.setAttribute('aria-busy', String(state.status === 'checking' || state.status === 'downloading'));
     panel.querySelector('[data-update-title]').textContent = titles[state.status] || 'Stav aktualizácií';
+    panel.querySelector('[data-update-badge]').textContent = badges[state.status] || 'Neznámy stav';
     panel.querySelector('.settings-update-icon use').setAttribute('href', `#icon-${icons[state.status] || 'info'}`);
     const checked = panel.querySelector('[data-update-checked]');
     if (typeof state.checkedAt === 'number' && Number.isFinite(state.checkedAt) && state.checkedAt > 0) {
       const date = new Date(state.checkedAt);
       if (!Number.isNaN(date.getTime())) checked.textContent = `Posledná kontrola: ${date.toLocaleString('sk-SK')}`;
     } else if (state.status === 'idle') checked.textContent = 'Kontrola zatiaľ neprebehla.';
+    else if (checked.textContent === 'Kontrola zatiaľ neprebehla.') checked.textContent = 'Čas poslednej kontroly nie je dostupný.';
     progress.hidden = state.status !== 'downloading';
+    panel.querySelector('[data-update-download]').hidden = state.status !== 'downloading';
+    panel.querySelector('[data-update-percent]').textContent = `${percent} %`;
     progress.value = percent;
     if (state.status === 'checking') note.textContent = 'Overujem dostupnosť novej verzie. Počkaj, prosím.';
     else if (state.status === 'idle') note.textContent = 'Skontroluj dostupnosť novej verzie.';
     else if (state.status === 'available') note.textContent = `Dostupná je verzia ${state.version}.`;
     else if (state.status === 'downloading') note.textContent = `Sťahuje sa aktualizácia: ${percent} %.`;
-    else if (state.status === 'downloaded') note.textContent = `Verzia ${state.version} je pripravená na inštaláciu.`;
+    else if (state.status === 'downloaded') note.textContent = state.message || `Verzia ${state.version} je pripravená na inštaláciu.`;
     else if (state.status === 'latest') note.textContent = `Používaš najnovšiu verziu Linsoft Browser ${state.version}.`;
     else if (state.status === 'error' || state.status === 'unavailable') note.textContent = state.message || 'Aktualizácie sa teraz nedajú overiť.';
     if (state.status === 'downloaded') {
@@ -4168,7 +4196,7 @@ function navigate(value, addHistory = true, skipTorProxy = false) {
     });
     activeViewer.addEventListener('dom-ready', () => window.setTimeout(() => installYoutubeAdBlock(activeViewer), 350));
     activeViewer.addEventListener('dom-ready', () => installOverlayCloseFallback(activeViewer));
-    activeViewer.addEventListener('did-navigate', (event) => applyTabZoom(viewerTabId, event.url));
+    activeViewer.addEventListener('did-navigate', (event) => { applyTabZoom(viewerTabId, event.url); clearNavigationStatus(viewerTabId); });
     activeViewer.addEventListener('did-navigate', (event) => { const label = event.url.replace(/^https?:\/\//, '').split('/')[0]; const tab = tabs.get(viewerTabId); if (!tab) return; tab.url = event.url; tab.title = label; tab.history = tab.history || [event.url]; const knownIndex = tab.history.indexOf(event.url); if (knownIndex >= 0) tab.historyIndex = knownIndex; else { tab.history.splice(tab.historyIndex + 1); tab.history.push(event.url); tab.historyIndex = tab.history.length - 1; } if (viewerTabId === activeTabId) { addressInput.value = event.url; tabTitle.textContent = label; updateActiveTab(event.url, label); updateConnectionIndicator(event.url); } tab.icon = defaultWebsiteFaviconUrl(event.url); setTabIcon(viewerTabId, tab.icon); saveSession(); });
     activeViewer.addEventListener('did-navigate-in-page', (event) => { const url = event.url; const label = url.replace(/^https?:\/\//, '').split('/')[0]; const tab = tabs.get(viewerTabId); if (!tab || !url) return; tab.url = url; tab.title = label; tab.history = tab.history || [url]; const knownIndex = tab.history.indexOf(url); if (knownIndex >= 0) tab.historyIndex = knownIndex; else { tab.history.splice(tab.historyIndex + 1); tab.history.push(url); tab.historyIndex = tab.history.length - 1; } if (viewerTabId === activeTabId) { addressInput.value = url; tabTitle.textContent = label; updateActiveTab(url, label); updateConnectionIndicator(url); } saveSession(); });
     activeViewer.addEventListener('page-favicon-updated', (event) => { const iconUrl = event.favicons?.[0] || ''; const tab = tabs.get(viewerTabId); if (tab) tab.icon = iconUrl; setTabIcon(viewerTabId, iconUrl); saveSession(); });
@@ -5107,6 +5135,10 @@ window.linsoftBrowser?.onNativeTabEvent?.((event) => {
     showNavigationStatus(event.tabId, { url: event.url || tab.url });
     return;
   }
+  if (event.type === 'document-committed') {
+    clearNavigationStatus(event.tabId);
+    return;
+  }
   if (event.type === 'document-ready') {
     clearNavigationStatus(event.tabId);
     setTabIcon(event.tabId, tab.icon || defaultWebsiteFaviconUrl(tab.url));
@@ -5257,7 +5289,6 @@ const updateNoticeText = document.getElementById('updateNoticeText');
 const updateNoticeAction = document.getElementById('updateNoticeAction');
 const updateNoticeDismiss = document.getElementById('updateNoticeDismiss');
 const updateProgress = document.getElementById('updateProgress');
-const updateProgressBar = document.getElementById('updateProgressBar');
 let visibleUpdateState = null;
 
 function renderUpdateNotice(state) {
@@ -5273,14 +5304,15 @@ function renderUpdateNotice(state) {
     return;
   }
   updateNotice.hidden = false;
+  updateNotice.dataset.updateStatus = state.status;
   updateNoticeTitle.textContent = state.status === 'downloaded' ? 'Aktualizácia je pripravená' : 'Nová verzia Linsoft Browser';
   updateNoticeText.textContent = state.status === 'available'
     ? `Verzia ${version} je dostupná.`
     : state.status === 'downloading'
       ? `Sťahuje sa verzia ${version}: ${Math.max(0, Math.min(100, Number(state.percent) || 0))} %.`
-      : `Verzia ${version} sa nainštaluje po reštarte.`;
+      : state.message || `Verzia ${version} sa nainštaluje po reštarte.`;
   updateProgress.hidden = state.status !== 'downloading';
-  updateProgressBar.style.width = `${Math.max(0, Math.min(100, Number(state.percent) || 0))}%`;
+  updateProgress.value = Math.max(0, Math.min(100, Number(state.percent) || 0));
   updateNoticeAction.textContent = state.status === 'downloaded' ? 'Reštartovať' : state.status === 'downloading' ? 'Sťahuje sa' : 'Stiahnuť';
   updateNoticeAction.disabled = state.status === 'downloading';
 }
@@ -5301,10 +5333,11 @@ updateNoticeAction.addEventListener('click', async () => {
 
 updateNoticeDismiss.addEventListener('click', () => {
   if (visibleUpdateState?.status === 'available') sessionStorage.setItem('linsoft-dismissed-update', String(visibleUpdateState.version || ''));
+  if (visibleUpdateState?.status === 'downloaded') window.linsoftBrowser?.postponeUpdate?.();
   updateNotice.hidden = true;
 });
 
-window.linsoftBrowser?.onUpdateState?.((state) => { renderUpdateNotice(state); renderSettingsUpdateState(state); });
+window.linsoftBrowser?.onUpdateState?.((state) => { renderUpdateNotice(state); renderSettingsUpdateState(state); if (state.status === 'error' || (state.status === 'downloaded' && state.message)) showToast(state.message || 'Aktualizácia zlyhala.'); });
 window.linsoftBrowser?.getUpdateState?.().then(renderUpdateNotice).catch(() => {});
 
 function enhanceBrowserMenu() {

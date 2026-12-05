@@ -1,5 +1,11 @@
 # Linsoft Browser Release Checklist
 
+## Release candidate: 2.1.2
+
+- Local `npm test` and the navigation integration suite passed, including progressive page rendering in both tab engines.
+- The automatic-update warning and restart were tested with a simulated updater. A real update of an installed Windows build has not been verified.
+- The release workflow must build and verify the Debian package on Linux and build the Windows installer before publishing. Interactive installation remains unverified; the Windows installer is unsigned unless signing is configured.
+
 ## Current Release: 2.1.1 (published 2026-12-05)
 
 - `npm test` (94 tests) and the navigation integration suite passed locally.
@@ -64,5 +70,5 @@ npm run build:installer:linux -- --publish never
 
 ## Expected Artifacts
 
-- Windows: `dist/Linsoft-Browser-Setup-2.1.1.exe`, `dist/Linsoft-Browser-Update-2.1.1.exe`, `dist/latest.yml`, and the update executable's blockmap
-- Debian: `Linsoft-Browser-2.1.1-amd64.deb` and `Linsoft-Browser-Setup-2.1.1-amd64.AppImage`
+- Windows: `dist/Linsoft-Browser-Setup-2.1.2.exe`, `dist/Linsoft-Browser-Update-2.1.2.exe`, `dist/latest.yml`, and the update executable's blockmap
+- Debian: `Linsoft-Browser-2.1.2-amd64.deb` and `Linsoft-Browser-Setup-2.1.2-amd64.AppImage`
