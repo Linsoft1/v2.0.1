@@ -2385,7 +2385,7 @@ ipcMain.handle('native-tab-command', async (event, { tabId, command, value, from
   if (!view) return { ok: false };
   const contents = view.webContents;
   if (command === 'reload') contents.reload();
-  else if (command === 'stop') nativeTabsForEvent(event).stop(tabId);
+  else if (command === 'stop') nativeTabsForEvent(event)?.stop(tabId);
   else if (command === 'back' && contents.canGoBack()) contents.goBack();
   else if (command === 'forward' && contents.canGoForward()) contents.goForward();
   else if (command === 'zoom' && Number.isFinite(value)) contents.setZoomFactor(value);
