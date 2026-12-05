@@ -1,27 +1,27 @@
 # Linsoft Browser Release Checklist
 
-## Current Release: 2.1.0 (stable preparation; not published)
+## Current Release: 2.1.0 (published 2026-12-05)
 
-- The package version is stable `2.1.0`; this preparation has not been published.
+- The stable `2.1.0` release was published after all GitHub Actions release jobs passed.
 - The Windows installer has a custom Electron interface and uses a silent per-user NSIS backend for installation, shortcuts, upgrades and uninstall support. The backend also produces the `latest.yml` update feed.
-- The Windows installer, native Debian/Ubuntu amd64 package, and custom Electron AppImage setup are built by the GitHub Actions release workflow. Linux CI validates the Debian package before embedding it in the AppImage.
+- The Windows installer, native Debian/Ubuntu amd64 package, and custom Electron AppImage setup were built and uploaded by the [successful release workflow](https://github.com/Linsoft1/v2.0.1/actions/runs/47516033739). Linux CI validated the Debian package before embedding it in the AppImage.
 - The Windows installer is unsigned unless signing is configured; the publisher warning must remain disclosed on the website.
-- Publish only after both platform builds pass, final artifact hashes are added to the website, and all release gates below are complete.
+- The public website has the published asset hashes. Manual navigation, Tor, and installed-app checks below remain unverified and should not be described as passed.
 
 ## Release Gate
 
 - [x] `npm test` passes locally (92 tests).
-- [ ] `npm ci` succeeds on both Windows and Linux runners.
+- [x] `npm ci` succeeds on both Windows and Linux runners.
 - [ ] `npm run test:navigation` passes for both tab engines (last local run timed out waiting for navigation UI).
 - [ ] `npm run test:tor` passes against a separate guest process.
 - [x] Local custom Electron installer builds together with its NSIS update backend.
-- [ ] Windows installer builds in the release workflow.
+- [x] Windows installer builds in the release workflow.
 - [x] The Windows installer is unsigned and the website discloses the publisher warning.
 - [ ] Verify the signature if a signing certificate is configured for the release workflow.
 - [x] Local Debian package builds and passes `node tools/verify-deb.cjs`.
-- [ ] Debian package builds and passes verification; the custom AppImage setup builds in the Linux release workflow.
-- [ ] GitHub Release contains the Windows installer, `latest.yml`, blockmap, Debian package, and AppImage setup.
-- [ ] Final SHA-256 hashes match the published artifacts and are added to the website.
+- [x] Debian package builds and passes verification; the custom AppImage setup builds in the Linux release workflow.
+- [x] GitHub Release contains the Windows installer, `latest.yml`, blockmap, Debian package, and AppImage setup.
+- [x] Final SHA-256 hashes match the published artifacts and are added to the website.
 - [ ] GitHub Pages deployment completes and links to the 2.1.0 release assets.
 - [ ] Install the Windows package and verify Settings > Updates, manual check, download progress, and restart/install behavior.
 - [ ] Install two copies, create and join a chat invitation, exchange messages, then verify stopping the host disconnects the guest.

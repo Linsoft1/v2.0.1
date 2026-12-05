@@ -152,7 +152,7 @@ Never commit the private key. A runtime only trusts keys listed in `runtime/trus
 
 ## Release state
 
-Stable version 2.1.0 is being prepared; it has not been published. Complete the release gates in [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md), including final artifact hashes and Windows/Debian installation checks, before publishing.
+Stable version 2.1.0 is published on [GitHub Releases](https://github.com/Linsoft1/v2.0.1/releases/tag/v2.1.0). The Windows installer, native Debian package, and custom AppImage setup are available; see [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md) for the remaining manual validation status.
 
 ## Notes
 
