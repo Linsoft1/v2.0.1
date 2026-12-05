@@ -1,13 +1,13 @@
 # Linsoft Browser Release Checklist
 
-## Preparing Release: 2.1.1
+## Current Release: 2.1.1 (published 2026-12-05)
 
-- `npm test` and the navigation integration suite passed locally before release preparation.
+- `npm test` (94 tests) and the navigation integration suite passed locally.
+- [GitHub Actions](https://github.com/Linsoft1/v2.0.1/actions/runs/47526052471) passed its tests, Windows and Linux builds, and release publication. The release includes the Windows installer and updater, update feed and blockmap, Debian package, and AppImage installer. The website lists the release's GitHub-reported SHA-256 digests.
 - The Google sign-in popup preserves the originating page connection in local integration tests, but a real Google/Reddit account login and mobile verification remain unverified. Google may refuse sign-in in Electron.
-- The Windows installer remains unsigned unless signing is configured. Do not claim release artifacts, checksums, installation, or update verification succeeded until independently confirmed.
-- The website continues to link to 2.1.0 while the new artifacts are being built. Update its links and checksums only after verifying the 2.1.1 release.
+- The Windows installer remains unsigned unless signing is configured. Interactive installation, the packaged Windows updater, Tor, and GitHub Pages deployment remain unverified.
 
-## Current Release: 2.1.0 (published 2026-12-05)
+## Previous Release: 2.1.0 (published 2026-12-05)
 
 - The stable `2.1.0` release was published after all GitHub Actions release jobs passed.
 - The Windows installer has a custom Electron interface and uses a silent per-user NSIS backend for installation, shortcuts, upgrades and uninstall support. The backend also produces the `latest.yml` update feed.
@@ -15,7 +15,7 @@
 - The Windows installer is unsigned unless signing is configured; the publisher warning must remain disclosed on the website.
 - The public website has the published asset hashes. Manual navigation, Tor, and installed-app checks below remain unverified and should not be described as passed.
 
-## Release Gate
+## 2.1.0 Release Gate
 
 - [x] `npm test` passes locally (92 tests).
 - [x] `npm ci` succeeds on both Windows and Linux runners.
@@ -64,5 +64,5 @@ npm run build:installer:linux -- --publish never
 
 ## Expected Artifacts
 
-- Windows: `dist/Linsoft-Browser-Setup-2.1.0.exe`, `dist/Linsoft-Browser-Update-2.1.0.exe`, `dist/latest.yml`, and the update executable's blockmap
-- Debian: `Linsoft-Browser-2.1.0-amd64.deb` and `Linsoft-Browser-Setup-2.1.0-amd64.AppImage`
+- Windows: `dist/Linsoft-Browser-Setup-2.1.1.exe`, `dist/Linsoft-Browser-Update-2.1.1.exe`, `dist/latest.yml`, and the update executable's blockmap
+- Debian: `Linsoft-Browser-2.1.1-amd64.deb` and `Linsoft-Browser-Setup-2.1.1-amd64.AppImage`
