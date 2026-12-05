@@ -1,12 +1,13 @@
 # Linsoft Browser Release Checklist
 
-## Release candidate: 2.1.2
+## Current Release: 2.1.2 (published 2026-12-05)
 
 - Local `npm test` and the navigation integration suite passed, including progressive page rendering in both tab engines.
 - The automatic-update warning and restart were tested with a simulated updater. A real update of an installed Windows build has not been verified.
-- The release workflow must build and verify the Debian package on Linux and build the Windows installer before publishing. Interactive installation remains unverified; the Windows installer is unsigned unless signing is configured.
+- [GitHub Actions](https://github.com/Linsoft1/v2.0.1/actions/runs/47532526558) passed tests, Windows and Linux builds, Debian archive verification and release publication. The release includes the Windows installer and updater, update feed and blockmap, Debian package, and AppImage installer.
+- Interactive installation remains unverified; the Windows installer is unsigned unless signing is configured.
 
-## Current Release: 2.1.1 (published 2026-12-05)
+## Previous Release: 2.1.1 (published 2026-12-05)
 
 - `npm test` (94 tests) and the navigation integration suite passed locally.
 - [GitHub Actions](https://github.com/Linsoft1/v2.0.1/actions/runs/47526052471) passed its tests, Windows and Linux builds, and release publication. The release includes the Windows installer and updater, update feed and blockmap, Debian package, and AppImage installer. The website lists the release's GitHub-reported SHA-256 digests.
