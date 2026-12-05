@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Inštalátor Linsoft Browser</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="window">
+    <header class="titlebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <path d="M11 9h8v22h18v8H11V9Z" fill="currentColor"/>
+            <circle cx="35" cy="12" r="6" fill="#6ee7b7"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">Linsoft Browser</span>
+          <span class="brand-caption">INŠTALÁTOR</span>
+        </div>
+      </div>
+      <div class="window-controls">
+        <button id="minimize" class="window-control" type="button" aria-label="Minimalizovať">−</button>
+        <button id="close" class="window-control close-control" type="button" aria-label="Zavrieť">×</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="install-screen" class="screen">
+        <div class="intro">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> RÝCHLE NASTAVENIE</div>
+          <h1>Váš web.<br><span>Vaše pravidlá.</span></h1>
+          <p>Linsoft Browser pripravíme na používanie v niekoľkých krokoch.</p>
+        </div>
+
+        <div class="content-card">
+          <div class="section-heading">
+            <div>
+              <h2 id="install-heading">Kam nainštalovať prehliadač?</h2>
+              <p id="install-description">Inštalácia pre tento používateľský účet — bez potreby oprávnení správcu.</p>
+            </div>
+            <div class="version-pill" id="version">Verzia —</div>
+          </div>
+
+          <div id="destination-section" hidden>
+            <label class="field-label" for="install-directory">Priečinok inštalácie</label>
+            <div class="path-row">
+              <input id="install-directory" type="text" readonly spellcheck="false">
+              <button id="browse" class="secondary-button" type="button">Prehľadávať</button>
+            </div>
+          </div>
+
+          <div class="benefits">
+            <div class="benefit">
+              <span class="benefit-icon">✓</span>
+              <div><strong id="benefit-one-title">Vaše dáta zostávajú vaše</strong><small id="benefit-one-description">Inštalácia nemení nastavenia iných účtov.</small></div>
+            </div>
+            <div class="benefit">
+              <span class="benefit-icon">↗</span>
+              <div><strong id="benefit-two-title">Pripravený na každodenné používanie</strong><small id="benefit-two-description">Vytvoríme odkazy v ponuke Štart aj na pracovnej ploche.</small></div>
+            </div>
+          </div>
+
+          <div id="error-message" class="message error-message" role="alert" hidden></div>
+          <div id="busy-message" class="message busy-message" role="status" aria-live="polite" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Inštalácia prebieha. Môže to chvíľu trvať.</span>
+          </div>
+
+          <div class="actions">
+            <span class="footnote" id="install-footnote">Inštalácia sa vykoná iba pre tento používateľský účet.</span>
+            <button id="install" class="primary-button" type="button">Nainštalovať <span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="complete-screen" class="screen complete-screen" hidden>
+        <div class="success-mark" aria-hidden="true">✓</div>
+        <div class="eyebrow"><span class="eyebrow-dot"></span> INŠTALÁCIA DOKONČENÁ</div>
+        <h1>Linsoft Browser<br><span>je pripravený.</span></h1>
+        <p>Prehliadač bol úspešne nainštalovaný. Môžete ho hneď spustiť.</p>
+        <div id="complete-error" class="message error-message" role="alert" hidden></div>
+        <div class="complete-actions">
+          <button id="launch" class="primary-button" type="button">Spustiť Linsoft Browser <span aria-hidden="true">→</span></button>
+          <button id="finish" class="secondary-button" type="button">Dokončiť</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-indicator"></span>
+      <span id="footer-platform">LINsoft · WINDOWS</span>
+      <span class="footer-right" id="footer-summary">Inštalácia pre aktuálny účet</span>
+    </footer>
+  </div>
+</body>
+</html>

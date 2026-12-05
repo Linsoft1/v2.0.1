@@ -25,6 +25,19 @@ test('native tab manager signals document readiness for scroll restoration', () 
   view.webContents.emit('did-finish-load');
   assert.deepEqual(events, [[1, 'navigation-started', { url: 'https://example.com/' }], [1, 'ready']]);
 });
+test('native tab manager forwards find-in-page result details', () => {
+  const events = [];
+  const manager = new NativeTabManager({
+    window: { contentView: { addChildView() {}, removeChildView() {} } },
+    WebContentsView: FakeWebContentsView,
+    createWebPreferences: () => ({}),
+    onEvent: (...event) => events.push(event)
+  });
+  const view = manager.create(4);
+  const result = { requestId: 7, activeMatchOrdinal: 2, matches: 3, finalUpdate: true };
+  view.webContents.emit('found-in-page', {}, result);
+  assert.deepEqual(events, [[4, 'find-result', result]]);
+});
 test('native tab manager activates one view and preserves its bounds', () => {
   const children = new Set();
   const removed = [];

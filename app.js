@@ -1,10 +1,18 @@
 const addressInput = document.getElementById('addressInput');
 const content = document.getElementById('content');
 const tabTitle = document.getElementById('tabTitle');
+const pageFindBar = document.getElementById('pageFindBar');
+const pageFindInput = document.getElementById('pageFindInput');
+const pageFindStatus = document.getElementById('pageFindStatus');
 const isGuestWindow = new URLSearchParams(window.location.search).has('guest');
 const isNativeTabs = new URLSearchParams(window.location.search).has('nativeTabs');
 const windowSessionId = new URLSearchParams(window.location.search).get('session');
 const sessionStorageKey = (key) => `linsoft-${key}${/^[0-9a-f-]{36}$/i.test(windowSessionId || '') ? `-${windowSessionId}` : ''}`;
+let pageFindTimer = 0;
+let pageFindTabId = null;
+let pageFindRequestId = null;
+let pageFindGeneration = 0;
+let pageFindLastSearch = null;
 document.getElementById('guestIndicator').hidden = !isGuestWindow;
 const torChatUi = { role: '', onion: '', invite: '', inviteQr: '', expiresAt: 0, expiryTimer: null, guestConnected: false, pendingReadIds: [], reconnectAttempts: 0, scanning: false, videoActive: false, videoStarting: false, videoStream: null, videoSendTimer: null, videoPollTimer: null, videoLastId: 0, videoGeneration: 0, videoSending: false, videoPolling: false, videoStatus: 'Video-only cez Tor; kvalita prispôsobená sieti.', fileTimer: null, fileGeneration: 0, filePolling: false, fileSending: false, outgoingFileId: '', fileCursor: -1, incomingFile: null, key: null, lastId: 0, messages: [], pollTimer: null, polling: false, busy: false, generation: 0, status: 'stopped', statusMessage: 'Onion chat je vypnutý.' };
 let torChatPanel = null;
@@ -1028,6 +1036,7 @@ function confirmSettingsDeparture(id = activeTabId, discardChanges = true) {
   return true;
 }
 function syncNativeTabLayout() {
+  positionPageFindBar();
   if (!isNativeTabs) return;
   const bounds = content.getBoundingClientRect();
   window.linsoftBrowser?.setNativeTabLayout?.({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
@@ -3969,6 +3978,7 @@ function navigate(value, addHistory = true, skipTorProxy = false) {
     activeViewer.addEventListener('did-start-loading', () => { beginPageLoadMeasurement(viewerTabId, activeViewer.getURL?.() || tabs.get(viewerTabId)?.url); if (viewerTabId === activeTabId) { loadingTrack.classList.add('loading'); document.getElementById('securityButton').classList.add('address-loading'); } setTabLoading(viewerTabId, true); });
     activeViewer.addEventListener('media-started-playing', () => setTabAudioIcon(viewerTabId, tabs.get(viewerTabId)?.muted, true));
     activeViewer.addEventListener('media-paused', () => setTabAudioIcon(viewerTabId, tabs.get(viewerTabId)?.muted, false));
+    activeViewer.addEventListener('found-in-page', (event) => updatePageFindStatus(viewerTabId, event.result));
     activeViewer.addEventListener('did-stop-loading', () => { finishPageLoadMeasurement(viewerTabId); clearNavigationStatus(viewerTabId); if (viewerTabId === activeTabId) { loadingTrack.classList.remove('loading'); document.getElementById('securityButton').classList.remove('address-loading'); } setTabLoading(viewerTabId, false); const tab = tabs.get(viewerTabId); if (tab) setTabIcon(viewerTabId, tab.icon || defaultWebsiteFaviconUrl(activeViewer.getURL?.() || tab.url)); updateWebviewTabFavicon(viewerTabId, activeViewer); });
     activeViewer.addEventListener('render-process-gone', () => { const tab = tabs.get(viewerTabId); if (tab) { setTabLoading(viewerTabId, false); tab.crashed = true; saveSession(); showToast('Karta sa neočakávane ukončila. Klikni na kartu pre obnovenie.'); } });
     activeViewer.addEventListener('dom-ready', () => {
@@ -4242,10 +4252,117 @@ async function activeEditCommand(command, fromContextMenu = false) {
   showToast(result?.message || 'Táto akcia nie je dostupná na tejto stránke.');
 }
 function findOnPage() {
-  const viewer = ensureActiveTabLoaded();
-  if (!viewer?.findInPage) return showToast('Vyhľadávanie nie je dostupné na tejto stránke.');
-  const query = window.prompt('Hľadať na stránke:');
-  if (query) viewer.findInPage(query);
+  const tab = tabs.get(activeTabId);
+  if (!/^(https?:|file:)/i.test(tab?.url || '')) return showToast('Hľadanie je dostupné iba na otvorených webových stránkach.');
+  if (!isNativeTabs && !ensureActiveTabLoaded()?.findInPage) return showToast('Vyhľadávanie nie je dostupné na tejto stránke.');
+  pageFindTabId = activeTabId;
+  pageFindBar.hidden = false;
+  positionPageFindBar();
+  document.getElementById('findPageButton').setAttribute('aria-pressed', 'true');
+  pageFindInput.focus();
+  pageFindInput.select();
+  if (pageFindInput.value) searchPageContents(true, false);
+}
+function positionPageFindBar() {
+  if (pageFindBar.hidden) return;
+  const contentTop = content.getBoundingClientRect().top;
+  pageFindBar.style.top = `${Math.max(4, contentTop - pageFindBar.offsetHeight - 8)}px`;
+}
+function updatePageFindStatus(tabId, result) {
+  if (tabId !== pageFindTabId || tabId !== activeTabId || pageFindBar.hidden) return;
+  if (pageFindRequestId !== null && result?.requestId !== pageFindRequestId) return;
+  const matches = Number.isInteger(result?.matches) ? Math.max(0, result.matches) : 0;
+  const activeMatch = matches ? Math.max(1, Math.min(matches, Number(result?.activeMatchOrdinal) || 1)) : 0;
+  pageFindStatus.textContent = `${activeMatch} / ${matches}`;
+  pageFindStatus.dataset.hasMatches = String(matches > 0);
+}
+function searchPageContents(forward = true, findNext = false) {
+  window.clearTimeout(pageFindTimer);
+  const query = pageFindInput.value;
+  const tabId = activeTabId;
+  if (!query.trim()) {
+    stopPageFind(false);
+    pageFindLastSearch = null;
+    pageFindStatus.textContent = '0 / 0';
+    pageFindStatus.dataset.hasMatches = 'true';
+    return;
+  }
+  const continuingSearch = pageFindLastSearch?.tabId === tabId && pageFindLastSearch.query === query;
+  if (!continuingSearch) findNext = false;
+  pageFindLastSearch = { tabId, query };
+  pageFindTabId = tabId;
+  pageFindRequestId = null;
+  pageFindStatus.textContent = '…';
+  const generation = ++pageFindGeneration;
+  if (isNativeTabs) {
+    Promise.resolve(window.linsoftBrowser?.nativeTabCommand?.({
+      tabId,
+      command: 'find',
+      value: query,
+      forward,
+      findNext
+    })).then((result) => {
+      if (generation !== pageFindGeneration) return;
+      if (!result?.ok) {
+        pageFindStatus.textContent = '—';
+        showToast('Vyhľadávanie nie je dostupné na tejto stránke.');
+        return;
+      }
+      pageFindRequestId = Number.isInteger(result.requestId) ? result.requestId : null;
+    }).catch(() => {
+      if (generation !== pageFindGeneration) return;
+      pageFindStatus.textContent = '—';
+      showToast('Vyhľadávanie na stránke zlyhalo.');
+    });
+    return;
+  }
+  const viewer = activeViewer();
+  if (!viewer?.findInPage) {
+    pageFindStatus.textContent = '—';
+    showToast('Vyhľadávanie nie je dostupné na tejto stránke.');
+    return;
+  }
+  try {
+    const requestId = viewer.findInPage(query, { forward, findNext });
+    pageFindRequestId = Number.isInteger(requestId) ? requestId : null;
+  } catch {
+    pageFindStatus.textContent = '—';
+    showToast('Vyhľadávanie na stránke zlyhalo.');
+  }
+}
+function stopPageFind(closeBar = true) {
+  window.clearTimeout(pageFindTimer);
+  pageFindGeneration += 1;
+  const tabId = pageFindTabId;
+  pageFindRequestId = null;
+  if (tabId !== null) {
+    if (isNativeTabs) {
+      Promise.resolve(window.linsoftBrowser?.nativeTabCommand?.({ tabId, command: 'find-stop', restoreFocus: closeBar }))
+        .then((result) => {
+          if (!result?.ok) throw new Error('Native page search could not be stopped.');
+        })
+        .catch((error) => {
+          console.error('Linsoft Browser could not stop native page search:', error);
+          showToast('Vyhľadávanie sa nepodarilo zastaviť.');
+        });
+    } else {
+      const viewer = content.querySelector(`.tab-surface[data-tab-id="${tabId}"] .webview`);
+      try {
+        viewer?.stopFindInPage?.('clearSelection');
+        if (closeBar) viewer?.focus?.();
+      } catch (error) {
+        console.error('Linsoft Browser could not stop webview page search:', error);
+        showToast('Vyhľadávanie sa nepodarilo zastaviť.');
+      }
+    }
+  }
+  if (!closeBar) return;
+  pageFindBar.hidden = true;
+  document.getElementById('findPageButton').setAttribute('aria-pressed', 'false');
+  pageFindTabId = null;
+  pageFindLastSearch = null;
+  pageFindStatus.textContent = '0 / 0';
+  pageFindStatus.dataset.hasMatches = 'true';
 }
 function changePageZoom(delta) {
   const tab = tabs.get(activeTabId);
@@ -4371,6 +4488,22 @@ window.linsoftBrowser?.onWebviewContextMenu?.((data) => {
   });
 });
 document.getElementById('findPageButton').addEventListener('click', findOnPage);
+pageFindInput.addEventListener('input', () => {
+  window.clearTimeout(pageFindTimer);
+  pageFindTimer = window.setTimeout(() => searchPageContents(true, false), 120);
+});
+pageFindInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    searchPageContents(!event.shiftKey, true);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    stopPageFind();
+  }
+});
+document.getElementById('pageFindPrevious').addEventListener('click', () => searchPageContents(false, true));
+document.getElementById('pageFindNext').addEventListener('click', () => searchPageContents(true, true));
+document.getElementById('pageFindClose').addEventListener('click', () => stopPageFind());
 document.getElementById('zoomOutButton').addEventListener('click', () => changePageZoom(-10));
 document.getElementById('zoomInButton').addEventListener('click', () => changePageZoom(10));
 document.getElementById('printButton').addEventListener('click', printCurrentPage);
@@ -4787,6 +4920,10 @@ window.linsoftBrowser?.onNativeTabEvent?.((event) => {
   if (!tab) return;
   if (!/^(https?:|file:)/i.test(tab.url || '')) return;
   if (pendingTorNavigations.has(event.tabId)) return;
+  if (event.type === 'find-result') {
+    updatePageFindStatus(event.tabId, event);
+    return;
+  }
   if (event.type === 'navigation-started') {
     showNavigationStatus(event.tabId, { url: event.url || tab.url });
     return;

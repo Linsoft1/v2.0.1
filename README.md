@@ -53,7 +53,7 @@ Linsoft Browser is a desktop browser for Windows and Linux Debian, focused on a 
 - Downloads panel
 - OpenVPN support
 - Built-in Tor Expert Bundle for static onion hosting
-- Linux `.deb` packaging support
+- Linux `.deb` package and custom Electron AppImage installer
 
 ## Requirements
 
@@ -72,6 +72,14 @@ npm install
 ```powershell
 npm start
 ```
+
+## Build the Windows installer
+
+```powershell
+npm.cmd run build:installer
+```
+
+The setup uses a custom Electron window and a silent, per-user NSIS backend for file installation, shortcuts, upgrades and uninstall support. The build also writes `dist/latest.yml` and the separate `Linsoft-Browser-Update-<version>.exe` used by the browser's in-app updater.
 
 ## Validate the project
 
@@ -105,6 +113,16 @@ Linsoft Browser opens existing local PDF files in its embedded viewer. PDF openi
 node tools/build-deb.cjs
 ```
 
+## Build Linux installers
+
+Run this on Linux (the release workflow uses Ubuntu). The command builds and verifies the native `.deb`, then packages it inside the custom Electron AppImage setup. The AppImage uses the system PolicyKit dialog for administrator authorization; it never asks for the password in its own window.
+
+```sh
+npm run build:installer:linux -- --publish never
+```
+
+Outputs: `dist-debian-final/Linsoft-Browser-<version>-amd64.deb` and `dist/Linsoft-Browser-Setup-<version>-amd64.AppImage`.
+
 ## Verify Debian package
 
 ```powershell
@@ -134,7 +152,7 @@ Never commit the private key. A runtime only trusts keys listed in `runtime/trus
 
 ## Release state
 
-The current project state is validated and ready for release based on successful project validation and Debian package verification.
+Stable version 2.1.0 is being prepared; it has not been published. Complete the release gates in [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md), including final artifact hashes and Windows/Debian installation checks, before publishing.
 
 ## Notes
 

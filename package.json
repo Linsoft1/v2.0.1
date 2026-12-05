@@ -1,6 +1,6 @@
 {
   "name": "linsoft-browser",
-  "version": "2.1.0-beta",
+  "version": "2.1.0",
   "description": "Linsoft Browser 2.1 — cross-platform web browser for Windows and Debian Linux",
   "main": "main.cjs",
   "productName": "Linsoft Browser",
@@ -15,7 +15,8 @@
     "dev": "node tools/start-browser.cjs",
     "build:win": "electron-builder --win portable",
     "build:portable": "electron-builder --win portable",
-    "build:installer": "electron-builder --win nsis --config.win.signAndEditExecutable=false",
+    "build:installer": "node tools/build-installer.cjs",
+    "build:installer:linux": "node tools/build-linux-installer.cjs",
     "build:linux": "electron-builder --linux deb",
     "build:deb": "electron-builder --linux deb",
     "build:all": "npm run build:portable && npm run build:linux",
@@ -25,7 +26,7 @@
     "build:runtime:linux": "electron-builder --config runtime/electron-builder.json --linux --dir && node tools/build-runtime-deb.cjs",
     "runtime": "electron runtime",
     "test:lsr": "node tools/test-lsr.cjs",
-    "test": "node tools/validate-project.cjs && node --test tests/browser-policies.test.cjs tests/certificate-approval.test.cjs tests/certificate-warning.test.cjs tests/lsr-format.test.cjs tests/lsr-store.test.cjs tests/native-tab-manager.test.cjs tests/openvpn-controls.test.cjs tests/tab-state.test.cjs tests/tab-transfer-registry.test.cjs tests/tor-hosting.test.cjs tests/tor-chat-protocol.test.cjs tests/usb-camera.test.cjs",
+    "test": "node tools/validate-project.cjs && node --test tests/browser-policies.test.cjs tests/certificate-approval.test.cjs tests/certificate-warning.test.cjs tests/installer-policy.test.cjs tests/linux-installer-policy.test.cjs tests/lsr-format.test.cjs tests/lsr-store.test.cjs tests/native-tab-manager.test.cjs tests/openvpn-controls.test.cjs tests/tab-state.test.cjs tests/tab-transfer-registry.test.cjs tests/tor-hosting.test.cjs tests/tor-chat-protocol.test.cjs tests/usb-camera.test.cjs",
     "test:tor": "node tools/test-tor-hosting.cjs",
     "test:navigation": "node tools/test-navigation.cjs",
     "make-icon": "node scripts/make-icon.cjs"
@@ -65,7 +66,6 @@
     "win": {
       "target": "nsis",
       "artifactName": "Linsoft-Browser-Setup-${version}.${ext}",
-      "signAndEditExecutable": false,
       "icon": "assets/linsoft-icon.ico"
     },
     "afterPack": "scripts/set-exe-icon.cjs",
@@ -118,6 +118,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": false,
       "createStartMenuShortcut": false,
+      "installerSidebar": "assets/installer-sidebar.bmp",
       "installerIcon": "assets/linsoft-icon.ico",
       "uninstallerIcon": "assets/linsoft-icon.ico",
       "include": "packaging/installer.nsh"

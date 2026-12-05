@@ -2380,12 +2380,21 @@ ipcMain.handle('native-tab-load', (event, { tabId, url, muted = false } = {}) =>
 ipcMain.handle('native-tab-activate', (event, tabId) => ({ ok: nativeTabsForEvent(event)?.activate(tabId) === true }));
 ipcMain.handle('native-tab-deactivate', (event) => { nativeTabsForEvent(event)?.deactivate(); return { ok: true }; });
 ipcMain.handle('native-tab-destroy', (event, tabId) => { nativeTabsForEvent(event)?.destroy(tabId); return { ok: true }; });
-ipcMain.handle('native-tab-command', async (event, { tabId, command, value, fromContextMenu } = {}) => {
+ipcMain.handle('native-tab-command', async (event, { tabId, command, value, fromContextMenu, forward, findNext, restoreFocus } = {}) => {
   const view = nativeTabsForEvent(event)?.views.get(tabId);
   if (!view) return { ok: false };
   const contents = view.webContents;
   if (command === 'reload') contents.reload();
   else if (command === 'stop') nativeTabsForEvent(event)?.stop(tabId);
+  else if (command === 'find') {
+    if (typeof value !== 'string' || value.length > 1000) return { ok: false };
+    if (!value.trim()) { contents.stopFindInPage('clearSelection'); return { ok: true }; }
+    return { ok: true, requestId: contents.findInPage(value, { forward: forward === true, findNext: findNext === true }) };
+  }
+  else if (command === 'find-stop') {
+    contents.stopFindInPage('clearSelection');
+    if (restoreFocus === true) contents.focus?.();
+  }
   else if (command === 'back' && contents.canGoBack()) contents.goBack();
   else if (command === 'forward' && contents.canGoForward()) contents.goForward();
   else if (command === 'zoom' && Number.isFinite(value)) contents.setZoomFactor(value);

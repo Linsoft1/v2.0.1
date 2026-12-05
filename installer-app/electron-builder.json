@@ -1,0 +1,32 @@
+{
+  "appId": "sk.linsoft.browser.installer",
+  "productName": "Linsoft Browser Setup",
+  "directories": {
+    "output": "../dist-installer-app"
+  },
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "index.html",
+    "styles.css",
+    "app.js",
+    "lib/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "build-resources/Linsoft-Browser-Update.exe",
+      "to": "backend/Linsoft-Browser-Update.exe"
+    },
+    {
+      "from": "build-resources/linsoft-icon.ico",
+      "to": "brand/linsoft-icon.ico"
+    }
+  ],
+  "npmRebuild": false,
+  "win": {
+    "target": "portable",
+    "icon": "build-resources/linsoft-icon.ico",
+    "artifactName": "Linsoft-Browser-Setup-${version}.${ext}"
+  }
+}

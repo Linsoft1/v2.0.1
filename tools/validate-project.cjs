@@ -53,6 +53,9 @@ for (const serviceUrl of ['https://linsoft.ddns.net/linsoft-chat/', 'https://lin
   if (!appCenterSource.includes(serviceUrl)) throw new Error(`App Center is missing a Linsoft service: ${serviceUrl}`);
 }
 const websitePage = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
+if (!/^\d+\.\d+\.\d+$/.test(packageJson.version)) {
+  throw new Error('Linsoft Browser release version must be a stable major.minor.patch version');
+}
 if (!websitePage.includes(`<title>${browserName} ${packageJson.version}`) || !websitePage.includes(`• v${packageJson.version}`)) {
   throw new Error('Linsoft Browser website version does not match package.json');
 }

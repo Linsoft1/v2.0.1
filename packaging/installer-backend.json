@@ -1,0 +1,80 @@
+{
+  "appId": "sk.linsoft.browser",
+  "productName": "Linsoft Browser",
+  "directories": {
+    "output": "dist"
+  },
+  "files": [
+    "index.html",
+    "styles.css",
+    "app.js",
+    "main.cjs",
+    "preload.cjs",
+    "package.json",
+    "LICENSE",
+    "lib/**/*",
+    "Linsoft centrum app/**/*",
+    "assets/**/*"
+  ],
+  "asarUnpack": [
+    "assets/linsoft-icon.ico",
+    "assets/tor/**/*"
+  ],
+  "afterPack": "scripts/set-exe-icon.cjs",
+  "win": {
+    "target": "nsis",
+    "artifactName": "Linsoft-Browser-Update-${version}.${ext}",
+    "icon": "assets/linsoft-icon.ico"
+  },
+  "fileAssociations": [
+    {
+      "ext": "html",
+      "name": "HTML dokument",
+      "description": "Otvoriť v Linsoft Browser"
+    },
+    {
+      "ext": "htm",
+      "name": "HTML dokument",
+      "description": "Otvoriť v Linsoft Browser"
+    },
+    {
+      "ext": "pdf",
+      "name": "PDF dokument",
+      "description": "Otvoriť PDF v Linsoft Browser",
+      "mimeType": "application/pdf"
+    }
+  ],
+  "protocols": [
+    {
+      "name": "Web URL",
+      "schemes": [
+        "http",
+        "https"
+      ]
+    },
+    {
+      "name": "Linsoft App Installer",
+      "schemes": [
+        "linsoft"
+      ]
+    }
+  ],
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": false,
+    "createStartMenuShortcut": false,
+    "installerSidebar": "assets/installer-sidebar.bmp",
+    "installerIcon": "assets/linsoft-icon.ico",
+    "uninstallerIcon": "assets/linsoft-icon.ico",
+    "include": "packaging/installer.nsh"
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "Linsoft1",
+    "repo": "v2.0.1",
+    "private": false
+  }
+}

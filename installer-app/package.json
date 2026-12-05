@@ -1,0 +1,12 @@
+{
+  "name": "linsoft-browser-installer",
+  "version": "2.1.0",
+  "productName": "Linsoft Browser Setup",
+  "description": "Linsoft Browser desktop installer",
+  "main": "main.cjs",
+  "author": "Linsoft",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "44.4.5"
+  }
+}

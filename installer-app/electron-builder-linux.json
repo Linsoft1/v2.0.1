@@ -1,0 +1,34 @@
+{
+  "appId": "sk.linsoft.browser.installer",
+  "productName": "Linsoft Browser Setup",
+  "directories": {
+    "output": "../dist-installer-app-linux"
+  },
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "index.html",
+    "styles.css",
+    "app.js",
+    "lib/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "build-resources/Linsoft-Browser.deb",
+      "to": "backend/Linsoft-Browser.deb"
+    },
+    {
+      "from": "build-resources/linsoft-icon.png",
+      "to": "brand/linsoft-icon.png"
+    }
+  ],
+  "npmRebuild": false,
+  "linux": {
+    "target": "AppImage",
+    "icon": "build-resources/linsoft-icon.png",
+    "category": "Utility",
+    "executableName": "linsoft-browser-setup",
+    "artifactName": "Linsoft-Browser-Setup-${version}-${arch}.${ext}"
+  }
+}
