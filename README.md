@@ -87,6 +87,10 @@ For a signed release, keep your keystore outside the repository and configure al
 
 Run `gradle testDebugUnitTest` in `android/` for the local Android tests and `gradle connectedDebugAndroidTest` with a connected Android device or emulator for instrumentation tests. Also manually check navigation, tabs, HTTP warnings, site data clearing, file selection, downloads and user-initiated popups on devices. Some sign-in providers may refuse authentication inside Android WebView.
 
+The optional Android domain blocker uses an offline snapshot of [Steven Black's ad-hoc hosts list](https://github.com/StevenBlack/hosts/blob/cf322a4e027c4267fc9e1e1c88c0bb8d6bc45ef3/data/StevenBlack/hosts) (MIT license included in the app assets). It blocks matching HTTP(S) subresource domains, not top-level navigations; it cannot block every ad or tracker, including requests outside WebView's interception. It can affect site functionality and can be disabled in settings. The list is updated only with the app.
+
+The optional dark website setting applies to newly opened tabs. Sites can provide their own dark appearance; Android System WebView may also darken other pages when supported and allowed by the site.
+
 ## Build the Windows installer
 
 ```powershell

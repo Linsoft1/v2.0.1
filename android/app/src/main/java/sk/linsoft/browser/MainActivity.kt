@@ -6,6 +6,7 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +18,7 @@ import android.os.Message
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -28,6 +30,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -41,8 +44,12 @@ import android.widget.PopupMenu
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONException
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -72,16 +79,22 @@ class MainActivity : Activity() {
     private lateinit var browserRoot: LinearLayout
     private lateinit var connectionLabel: TextView
     private lateinit var menuButton: Button
+    private lateinit var toolbarContainer: LinearLayout
     private val toolbarButtons = mutableListOf<Button>()
     private var selectedTab = -1
     private var pendingDownload: PendingDownload? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fileChooserTab: WebView? = null
+    @Volatile private var blockingEnabled = false
+    private val blocklist by lazy {
+        assets.open("blocklist-hosts.txt").reader(Charsets.UTF_8).use { DomainBlocklist(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(17, 24, 39)
         window.navigationBarColor = Color.rgb(17, 24, 39)
+        blockingEnabled = preferences().getBoolean(KEY_BLOCKING, false)
         loadSavedLists()
         createBrowserUi()
 
@@ -180,9 +193,8 @@ class MainActivity : Activity() {
             1f,
         ))
 
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        toolbarContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         backButton = makeButton("‹", "Späť").apply {
@@ -208,14 +220,34 @@ class MainActivity : Activity() {
         }
         toolbarButtons.clear()
         toolbarButtons.addAll(listOf(backButton, forwardButton, reloadButton, homeButton, bookmarkButton, tabsButton, menuButton))
-        toolbarButtons
-            .forEach { button ->
-                toolbar.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
-            }
-        root.addView(toolbar)
+        layoutToolbar(resources.configuration.screenWidthDp)
+        root.addView(toolbarContainer)
         setContentView(root)
         root.requestFocus()
         applyTheme()
+    }
+
+    private fun layoutToolbar(widthDp: Int) {
+        toolbarButtons.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        toolbarContainer.removeAllViews()
+        val groups = if (widthDp < 400) {
+            listOf(toolbarButtons.take(4), toolbarButtons.drop(4))
+        } else {
+            listOf(toolbarButtons)
+        }
+        groups.forEach { buttons ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            buttons.forEach { row.addView(it, LinearLayout.LayoutParams(0, dp(48), 1f)) }
+            toolbarContainer.addView(row)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        layoutToolbar(newConfig.screenWidthDp)
     }
 
     private fun makeButton(label: String, description: String): Button {
@@ -241,8 +273,13 @@ class MainActivity : Activity() {
     }
 
     private fun createTab(initialUrl: String? = homeUrl(), loadInitial: Boolean = true): WebView {
-        val webView = WebView(this)
+        val darkWeb = preferences().getBoolean(KEY_DARK_WEB, false)
+        val context = if (darkWeb) ContextThemeWrapper(this, R.style.DarkWebViewTheme) else this
+        val webView = WebView(context)
         configureWebView(webView)
+        if (darkWeb && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, true)
+        }
         val tab = BrowserTab(webView, url = initialUrl ?: "about:blank")
         tabs.add(tab)
         webHost.addView(webView, FrameLayout.LayoutParams(
@@ -311,6 +348,28 @@ class MainActivity : Activity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val host = request.url.host
+                if (!blockingEnabled || request.isForMainFrame || host == null ||
+                    request.url.scheme !in listOf("http", "https")) return null
+                val blocked = try {
+                    blocklist.contains(host)
+                } catch (error: IOException) {
+                    Log.e(TAG, "Failed to load local blocklist", error)
+                    blockingEnabled = false
+                    preferences().edit().putBoolean(KEY_BLOCKING, false).apply()
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Zoznam blokovania sa nepodarilo načítať. Blokovanie bolo vypnuté.", Toast.LENGTH_LONG).show()
+                    }
+                    return null
+                }
+                return if (blocked) {
+                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                } else {
+                    null
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 return when (uri.scheme?.lowercase(Locale.ROOT)) {
@@ -646,14 +705,24 @@ class MainActivity : Activity() {
             text = "Svetlá téma"
             isChecked = preferences().getBoolean(KEY_LIGHT_THEME, false)
         }
+        val blocking = android.widget.Switch(this).apply {
+            text = "Blokovať známe reklamné a sledovacie domény"
+            isChecked = blockingEnabled
+        }
+        val darkWeb = android.widget.Switch(this).apply {
+            text = "Tmavé webové stránky (nové karty)"
+            isChecked = preferences().getBoolean(KEY_DARK_WEB, false)
+        }
         content.addView(label("Domovská stránka (HTTP alebo HTTPS)"))
         content.addView(home)
         content.addView(label("Vyhľadávač"))
         content.addView(search)
         content.addView(light)
+        content.addView(darkWeb)
+        content.addView(blocking)
         val dialog = android.app.AlertDialog.Builder(this)
             .setTitle("Nastavenia")
-            .setView(content)
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
             .setNegativeButton("Zrušiť", null)
             .setPositiveButton("Uložiť", null)
             .create()
@@ -663,13 +732,26 @@ class MainActivity : Activity() {
                 if (!BrowserAddress.isWebUrl(value)) {
                     home.error = "Zadaj platnú adresu začínajúcu http:// alebo https://"
                 } else {
+                    val darkWebChanged = preferences().getBoolean(KEY_DARK_WEB, false) != darkWeb.isChecked
                     preferences().edit()
                         .putString(KEY_HOME, value)
                         .putString(KEY_SEARCH, search.selectedItem.toString())
                         .putBoolean(KEY_LIGHT_THEME, light.isChecked)
+                        .putBoolean(KEY_BLOCKING, blocking.isChecked)
+                        .putBoolean(KEY_DARK_WEB, darkWeb.isChecked)
                         .apply()
+                    val blockingChanged = blockingEnabled != blocking.isChecked
+                    blockingEnabled = blocking.isChecked
                     applyTheme()
                     dialog.dismiss()
+                    if (blockingChanged || darkWebChanged) {
+                        val notice = when {
+                            blockingChanged && darkWebChanged -> "Blokovanie sa prejaví po obnovení stránky; tmavý režim v nových kartách."
+                            blockingChanged -> "Zmena blokovania sa prejaví po obnovení stránky."
+                            else -> "Zmena tmavého režimu webov sa prejaví v nových kartách."
+                        }
+                        Toast.makeText(this, notice, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -890,6 +972,8 @@ class MainActivity : Activity() {
         private const val KEY_HOME = "home_url"
         private const val KEY_SEARCH = "search_engine"
         private const val KEY_LIGHT_THEME = "light_theme"
+        private const val KEY_BLOCKING = "block_domains"
+        private const val KEY_DARK_WEB = "dark_web"
         private const val STATE_TABS = "state_tabs"
         private const val STATE_SELECTED = "state_selected"
         private const val REQUEST_STORAGE = 4102
