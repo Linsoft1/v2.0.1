@@ -113,7 +113,7 @@ class MainActivity : Activity() {
                     insets.systemWindowInsetBottom,
                 )
             }
-            WindowInsets.CONSUMED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) WindowInsets.CONSUMED else insets
         }
 
         val addressRow = LinearLayout(this).apply {
