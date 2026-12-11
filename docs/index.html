@@ -930,7 +930,7 @@
         <ul class="requirements-list">
           <li><strong>Windows:</strong> ponúkaný inštalátor je x64 a stránka uvádza Windows 10/11. Samostatné ARM64 zostavenie sa neponúka.</li>
           <li><strong>Linux:</strong> ponúkané sú AppImage inštalátor a Debian `.deb` pre amd64; návod je určený pre Debian a Ubuntu. Ostatné distribúcie ani architektúry nemajú na tejto stránke samostatný balík.</li>
-          <li><strong>Android:</strong> testovacie APK je určené pre Android 8.0+ (API 26); ide o nepodpísanú debug verziu, nie o finálne vydanie pre obchod.</li>
+          <li><strong>Android:</strong> testovacie APK je určené pre Android 8.0+ (API 26); je podpísané testovacím debug kľúčom, nejde o finálne vydanie pre obchod.</li>
           <li>Na prehliadanie webu a použitie online funkcií je potrebné internetové pripojenie.</li>
           <li>Projekt nezverejňuje overené minimálne nároky na RAM, procesor, verziu distribúcie ani voľné miesto po inštalácii. Veľkosť stiahnutého balíka nie je to isté ako miesto potrebné po inštalácii.</li>
         </ul>
@@ -1184,7 +1184,7 @@ npm start</code></pre>
     </details>
     <details class="faq-item">
       <summary>Je Android aplikácia už pripravená na stiahnutie?</summary>
-      <div class="faq-content">K dispozícii je testovacie, nepodpísané APK pre Android 8.0+ v sekcii <a href="#stiahnut">Stiahnuť</a>. Nie je to finálne vydanie pre obchod. Zdrojový kód nájdete v <a href="https://github.com/Linsoft1/v2.0.1/tree/main/android" target="_blank" rel="noopener noreferrer">GitHub repozitári</a>.</div>
+      <div class="faq-content">K dispozícii je testovacie APK podpísané debug kľúčom pre Android 8.0+ v sekcii <a href="#stiahnut">Stiahnuť</a>. Nie je to finálne vydanie pre obchod. Zdrojový kód nájdete v <a href="https://github.com/Linsoft1/v2.0.1/tree/main/android" target="_blank" rel="noopener noreferrer">GitHub repozitári</a>.</div>
     </details>
     <details class="faq-item">
       <summary>Ako overím stiahnutý inštalátor?</summary>
@@ -1239,7 +1239,8 @@ npm start</code></pre>
       <div class="download-card android" id="download-android">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48 19.44 6.3a.5.5 0 0 0-.87-.5l-1.86 3.22a8.9 8.9 0 0 0-9.42 0L5.43 5.8a.5.5 0 0 0-.87.5L6.4 9.48A8.01 8.01 0 0 0 3 16h18a8.01 8.01 0 0 0-3.4-6.52ZM8 13.25a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm8 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM4 17h16v1a2 2 0 0 1-2 2h-1v1.5a1 1 0 0 1-2 0V20h-6v1.5a1 1 0 0 1-2 0V20H6a2 2 0 0 1-2-2v-1Zm-2-1a1 1 0 0 1 2 0v3a1 1 0 0 1-2 0v-3Zm18 0a1 1 0 0 1 2 0v3a1 1 0 0 1-2 0v-3Z"/></svg>
         <h3>Android</h3>
-        <p>Android 8.0+ • nepodpísaná testovacia verzia</p>
+        <p>Android 8.0+ • testovacia verzia podpísaná debug kľúčom</p>
+        <p>Táto verzia má iný podpis než predchádzajúce APK a nemožno ju nainštalovať ako jeho aktualizáciu. Odinštalovanie starej verzie môže vymazať jej údaje; najprv si ich zálohujte.</p>
         <div class="download-actions">
           <a href="downloads/Linsoft-Browser-Android-debug.apk" class="btn btn-primary" download>Stiahnuť testovacie APK</a>
           <a href="https://github.com/Linsoft1/v2.0.1/tree/main/android" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">Android zdrojový kód ↗</a>
