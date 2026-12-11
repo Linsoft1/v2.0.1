@@ -123,7 +123,7 @@ class MainActivity : Activity() {
         }
         addressInput = EditText(this).apply {
             hint = "Vyhľadať alebo zadať adresu"
-            singleLine = true
+            isSingleLine = true
             textSize = 15f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(168, 178, 195))
