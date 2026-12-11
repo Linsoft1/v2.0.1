@@ -7,15 +7,18 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Message
 import android.text.InputType
+import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.ContextThemeWrapper
@@ -71,6 +74,7 @@ class MainActivity : Activity() {
     private val bookmarks = linkedMapOf<String, String>()
 
     private lateinit var addressInput: EditText
+    private lateinit var goButton: Button
     private lateinit var webHost: FrameLayout
     private lateinit var backButton: Button
     private lateinit var forwardButton: Button
@@ -124,7 +128,7 @@ class MainActivity : Activity() {
     private fun createBrowserUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(17, 24, 39))
+            setBackgroundColor(Color.rgb(11, 18, 32))
             isFocusableInTouchMode = true
         }
         browserRoot = root
@@ -146,7 +150,7 @@ class MainActivity : Activity() {
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(8))
+            setPadding(dp(12), dp(12), dp(12), dp(6))
         }
         addressInput = EditText(this).apply {
             hint = "Vyhľadať alebo zadať adresu"
@@ -154,11 +158,12 @@ class MainActivity : Activity() {
             textSize = 15f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(168, 178, 195))
-            setPadding(dp(14), 0, dp(10), 0)
-            background = roundedBackground(Color.rgb(37, 48, 66), dp(18))
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+            minHeight = dp(48)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_GO
             setSelectAllOnFocus(true)
+            setOnFocusChangeListener { _, _ -> styleAddress() }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                     loadAddressFromInput()
@@ -168,18 +173,18 @@ class MainActivity : Activity() {
                 }
             }
         }
-        addressRow.addView(addressInput, LinearLayout.LayoutParams(0, dp(46), 1f))
-        val goButton = makeButton("Otvoriť", "Otvoriť adresu").apply {
+        addressRow.addView(addressInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        goButton = makeButton("Otvoriť", "Otvoriť adresu").apply {
             setOnClickListener { loadAddressFromInput() }
         }
-        addressRow.addView(goButton, LinearLayout.LayoutParams(dp(76), dp(46)).apply {
+        addressRow.addView(goButton, LinearLayout.LayoutParams(dp(80), dp(48)).apply {
             marginStart = dp(8)
         })
         root.addView(addressRow)
 
         connectionLabel = TextView(this).apply {
             textSize = 12f
-            setPadding(dp(16), 0, dp(16), dp(5))
+            setPadding(dp(18), 0, dp(18), dp(8))
             contentDescription = "Stav pripojenia"
         }
         root.addView(connectionLabel)
@@ -195,7 +200,7 @@ class MainActivity : Activity() {
 
         toolbarContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         backButton = makeButton("‹", "Späť").apply {
             setOnClickListener { currentWebView()?.let { if (it.canGoBack()) it.goBack() } }
@@ -235,13 +240,23 @@ class MainActivity : Activity() {
         } else {
             listOf(toolbarButtons)
         }
-        groups.forEach { buttons ->
+        groups.forEachIndexed { index, buttons ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            buttons.forEach { row.addView(it, LinearLayout.LayoutParams(0, dp(48), 1f)) }
-            toolbarContainer.addView(row)
+            buttons.forEach {
+                row.addView(it, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                })
+            }
+            toolbarContainer.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (index > 0) topMargin = dp(4)
+            })
         }
     }
 
@@ -261,15 +276,23 @@ class MainActivity : Activity() {
             setPadding(dp(2), 0, dp(2), 0)
             minWidth = 0
             minHeight = 0
-            background = roundedBackground(Color.rgb(37, 48, 66), dp(12))
         }
     }
 
-    private fun roundedBackground(color: Int, radius: Int): GradientDrawable {
+    private fun roundedBackground(color: Int, radius: Int, border: Int? = null): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = radius.toFloat()
+            if (border != null) setStroke(dp(1), border)
         }
+    }
+
+    private fun actionBackground(color: Int, border: Int?, radius: Int): RippleDrawable {
+        return RippleDrawable(
+            ColorStateList.valueOf(Color.argb(40, 100, 160, 255)),
+            roundedBackground(color, radius, border),
+            roundedBackground(Color.WHITE, radius),
+        )
     }
 
     private fun createTab(initialUrl: String? = homeUrl(), loadInitial: Boolean = true): WebView {
@@ -442,10 +465,15 @@ class MainActivity : Activity() {
         tabsButton.contentDescription = "${tabs.size} otvorených kariet"
         val isHttp = tab?.url?.startsWith("http://", ignoreCase = true) == true
         connectionLabel.text = if (isHttp) "Nezabezpečené pripojenie HTTP" else "HTTPS alebo interná stránka"
-        connectionLabel.setTextColor(if (isHttp) Color.rgb(232, 150, 61) else themeTextColor())
+        val light = preferences().getBoolean(KEY_LIGHT_THEME, false)
+        val warningColor = if (light) Color.rgb(135, 66, 0) else Color.rgb(255, 195, 123)
+        connectionLabel.setTextColor(if (isHttp) warningColor else themeTextColor())
         val bookmarked = tab?.url?.let { bookmarks.containsKey(it) } == true
         bookmarkButton.text = if (bookmarked) "★" else "☆"
         bookmarkButton.contentDescription = if (bookmarked) "Odstrániť záložku" else "Pridať záložku"
+        bookmarkButton.setTextColor(if (bookmarked) {
+            if (light) Color.rgb(145, 78, 0) else Color.rgb(255, 199, 98)
+        } else themeTextColor())
     }
 
     private fun currentWebView(): WebView? = tabs.getOrNull(selectedTab)?.webView
@@ -517,26 +545,81 @@ class MainActivity : Activity() {
 
     private fun showTabs() {
         if (tabs.isEmpty()) return
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+        val light = preferences().getBoolean(KEY_LIGHT_THEME, false)
+        val dialogTheme = if (light) {
+            android.R.style.Theme_Material_Light_Dialog_Alert
+        } else {
+            android.R.style.Theme_Material_Dialog_Alert
         }
-        val dialog = android.app.AlertDialog.Builder(this)
+        val builder = android.app.AlertDialog.Builder(this, dialogTheme)
+        val dialogContext = builder.context
+        val list = LinearLayout(dialogContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val dialog = builder
             .setTitle("Otvorené karty (${tabs.size})")
-            .setView(android.widget.ScrollView(this).apply { addView(list) })
+            .setView(android.widget.ScrollView(dialogContext).apply { addView(list) })
             .setPositiveButton("Nová karta") { _, _ -> createTab() }
             .setNegativeButton("Zavrieť", null)
             .create()
         tabs.toList().forEachIndexed { index, tab ->
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val select = Button(this).apply {
-                isAllCaps = false
-                text = "${if (index == selectedTab) "● " else ""}${tab.title.ifBlank { "Nová karta" }}\n${tab.url}"
+            val selected = index == selectedTab
+            val surface = if (light) {
+                if (selected) Color.rgb(231, 240, 255) else Color.rgb(243, 246, 251)
+            } else {
+                if (selected) Color.rgb(29, 48, 74) else Color.rgb(29, 40, 56)
+            }
+            val border = if (light) {
+                if (selected) Color.rgb(132, 174, 237) else Color.rgb(220, 228, 239)
+            } else {
+                if (selected) Color.rgb(78, 118, 173) else Color.rgb(54, 72, 96)
+            }
+            val textColor = if (light) Color.rgb(28, 38, 52) else Color.WHITE
+            val mutedColor = if (light) Color.rgb(75, 91, 112) else Color.rgb(188, 203, 222)
+            val title = tab.title.ifBlank { "Nová karta" }
+            val row = LinearLayout(dialogContext).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                background = roundedBackground(surface, dp(16), border)
+            }
+            val select = LinearLayout(dialogContext).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                minimumHeight = dp(48)
+                isFocusable = true
+                isSelected = selected
+                contentDescription = "${if (selected) "Aktívna karta. " else ""}$title. ${tab.url}"
+                background = actionBackground(Color.TRANSPARENT, null, dp(12))
                 setOnClickListener { dialog.dismiss(); showTab(index) }
             }
-            val close = Button(this).apply {
+            select.addView(TextView(dialogContext).apply {
+                text = "${if (selected) "● " else ""}$title"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textColor)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            select.addView(TextView(dialogContext).apply {
+                text = tab.url
+                textSize = 12f
+                setTextColor(mutedColor)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            val close = Button(dialogContext).apply {
                 text = "×"
-                contentDescription = "Zavrieť kartu ${tab.title}"
+                textSize = 22f
+                isAllCaps = false
+                minWidth = 0
+                minHeight = 0
+                setPadding(0, 0, 0, 0)
+                setTextColor(textColor)
+                background = actionBackground(Color.TRANSPARENT, null, dp(12))
+                contentDescription = "Zavrieť kartu $title"
                 setOnClickListener {
                     dialog.dismiss()
                     val currentIndex = tabs.indexOf(tab)
@@ -545,8 +628,13 @@ class MainActivity : Activity() {
                 }
             }
             row.addView(select, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(close, LinearLayout.LayoutParams(dp(56), dp(48)))
-            list.addView(row)
+            row.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
+            list.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            })
         }
         dialog.show()
     }
@@ -659,19 +747,39 @@ class MainActivity : Activity() {
     private fun themeTextColor(): Int =
         if (preferences().getBoolean(KEY_LIGHT_THEME, false)) Color.rgb(28, 38, 52) else Color.WHITE
 
+    private fun styleAddress() {
+        val light = preferences().getBoolean(KEY_LIGHT_THEME, false)
+        val surface = if (light) Color.WHITE else Color.rgb(27, 39, 57)
+        val border = if (addressInput.hasFocus()) {
+            if (light) Color.rgb(45, 99, 194) else Color.rgb(121, 171, 248)
+        } else {
+            if (light) Color.rgb(202, 214, 230) else Color.rgb(61, 80, 107)
+        }
+        addressInput.background = roundedBackground(surface, dp(16), border)
+        addressInput.setPadding(dp(16), dp(8), dp(12), dp(8))
+    }
+
     private fun applyTheme() {
         val light = preferences().getBoolean(KEY_LIGHT_THEME, false)
-        val background = if (light) Color.rgb(234, 239, 246) else Color.rgb(17, 24, 39)
-        val control = if (light) Color.WHITE else Color.rgb(37, 48, 66)
+        val background = if (light) Color.rgb(236, 242, 250) else Color.rgb(11, 18, 32)
+        val control = if (light) Color.WHITE else Color.rgb(27, 39, 57)
+        val border = if (light) Color.rgb(210, 221, 234) else Color.rgb(54, 72, 96)
         val text = themeTextColor()
         browserRoot.setBackgroundColor(background)
-        addressInput.background = roundedBackground(control, dp(18))
+        styleAddress()
         addressInput.setTextColor(text)
-        addressInput.setHintTextColor(if (light) Color.DKGRAY else Color.rgb(168, 178, 195))
+        addressInput.setHintTextColor(if (light) Color.rgb(78, 94, 115) else Color.rgb(184, 199, 218))
+        goButton.background = actionBackground(Color.rgb(38, 96, 196), Color.rgb(68, 128, 224), dp(14))
+        goButton.setTextColor(Color.WHITE)
         toolbarButtons.forEach {
-            it.background = roundedBackground(control, dp(12))
+            it.background = actionBackground(control, border, dp(14))
             it.setTextColor(text)
         }
+        tabsButton.background = actionBackground(
+            if (light) Color.rgb(221, 235, 255) else Color.rgb(33, 56, 87),
+            if (light) Color.rgb(167, 193, 231) else Color.rgb(74, 105, 148),
+            dp(14),
+        )
         window.statusBarColor = background
         window.navigationBarColor = background
         @Suppress("DEPRECATION")

@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Looper
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
@@ -18,6 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -113,10 +115,62 @@ class BrowserUiTest {
             val back = find(root) { it is Button && it.contentDescription == "Späť" } as Button
             val menu = find(root) { it is Button && it.contentDescription == "Menu" } as Button
             assertNotSame(back.parent, menu.parent)
+            fun measure(widthDp: Int) {
+                val density = activity.resources.displayMetrics.density
+                val width = (widthDp * density).toInt()
+                val height = (640 * density).toInt()
+                root.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                )
+                root.layout(0, 0, width, height)
+                val minimum = (48 * density).toInt()
+                assertTrue(back.width >= minimum)
+                assertTrue(menu.width >= minimum)
+                assertTrue(back.height >= minimum)
+                assertTrue(menu.height >= minimum)
+            }
+            measure(320)
             activity.onConfigurationChanged(Configuration(activity.resources.configuration).apply {
-                screenWidthDp = 600
+                screenWidthDp = 400
             })
             assertSame(back.parent, menu.parent)
+            measure(400)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun tabCardsKeepLongAddressesUsableAndAllowSwitchingAndClosing() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val root = activity.findViewById<View>(android.R.id.content)
+            val webView = find(root) { it is WebView } as WebView
+            val longUrl = "https://first.example/" + "long-address".repeat(12)
+            shadowOf(webView).webViewClient.onPageStarted(webView, longUrl, null)
+            val tabs = find(root) { it is Button && it.contentDescription == "1 otvorených kariet" } as Button
+            tabs.performClick()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            tabs.performClick()
+            var dialog = ShadowAlertDialog.getLatestAlertDialog()
+            var content = shadowOf(dialog).view
+            val address = find(content) { it is TextView && it.text == longUrl } as TextView
+            assertEquals(1, address.maxLines)
+            assertEquals(TextUtils.TruncateAt.END, address.ellipsize)
+            val first = find(content) { it.contentDescription == "Nová karta. $longUrl" }
+            assertNotNull(first)
+            first!!.performClick()
+            assertEquals(longUrl, (find(root) { it is EditText } as EditText).text.toString())
+            tabs.performClick()
+            dialog = ShadowAlertDialog.getLatestAlertDialog()
+            content = shadowOf(dialog).view
+            assertNotNull(find(content) { it.contentDescription == "Aktívna karta. Nová karta. $longUrl" })
+            (find(content) { it is Button && it.contentDescription == "Zavrieť kartu Nová karta" } as Button)
+                .performClick()
+            assertEquals("1 otvorených kariet", tabs.contentDescription)
         } finally {
             controller.pause().stop().destroy()
         }

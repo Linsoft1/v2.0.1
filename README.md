@@ -91,6 +91,8 @@ The optional Android domain blocker uses an offline snapshot of [Steven Black's 
 
 The optional dark website setting applies to newly opened tabs. Sites can provide their own dark appearance; Android System WebView may also darken other pages when supported and allowed by the site.
 
+The Android browser chrome adapts to narrow screens and includes light and dark themes. The tab overview highlights the active tab and keeps page titles, addresses and close controls separate.
+
 ## Build the Windows installer
 
 ```powershell
