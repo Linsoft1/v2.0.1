@@ -6,11 +6,11 @@
   <meta name="application-name" content="Linsoft Browser">
   <meta name="theme-color" content="#0d2030">
   <title>Linsoft Browser 2.1.2 – Rýchly a bezpečný prehliadač</title>
-  <meta name="description" content="Spoznajte open-source Linsoft Browser 2.1.2: pohodlnejšie prehliadanie, hľadanie na stránke, Linsoft Chat a Office, PDF, OpenVPN a voliteľné Tor nástroje pre Windows a Linux.">
+  <meta name="description" content="Spoznajte open-source Linsoft Browser pre Windows, Linux a Android. Android zdrojový kód je dostupný na GitHube; APK zatiaľ nie je pripravené na stiahnutie.">
   <link rel="icon" type="image/svg+xml" href="images/linsoft-icon.svg">
   <meta property="og:site_name" content="Linsoft Browser">
   <meta property="og:title" content="Linsoft Browser – Váš web pod vašou kontrolou">
-  <meta property="og:description" content="Open-source desktopový webový prehliadač pre Windows a Linux.">
+  <meta property="og:description" content="Open-source prehliadač pre Windows a Linux; Android verzia je vo vývoji a jej zdrojový kód je dostupný na GitHube.">
   <meta property="og:image" content="images/linsoft-icon.svg">
 
   <style>
@@ -490,7 +490,7 @@
 
     /* --- SEKCIA NA STIAHNUTIE --- */
     .download-section { padding: 100px 20px; text-align: center; background: linear-gradient(180deg, #0b1b29 0%, var(--bg-dark) 100%); }
-    .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; max-width: 800px; margin: 0 auto; }
+    .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; max-width: 1100px; margin: 0 auto; }
     .download-card {
       background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
       padding: 40px 32px; text-align: center; transition: all 0.3s ease;
@@ -510,6 +510,7 @@
     .download-card svg { width: 48px; height: 48px; margin-bottom: 20px; fill: var(--text-main); }
     .download-card.windows svg { fill: #00a4ef; }
     .download-card.linux svg { fill: var(--accent-yellow); }
+    .download-card.android svg { fill: var(--accent-green); }
     .download-card h3 { font-size: 1.5rem; margin-bottom: 8px; }
     .download-card p { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 24px; }
     .download-card .btn { width: 100%; justify-content: center; }
@@ -631,9 +632,9 @@
 
   <!-- HERO SEKCIA -->
   <header class="hero">
-    <div class="hero-badge">Open source • MIT licencia • Windows a Linux</div>
+    <div class="hero-badge">Open source • MIT licencia • Windows, Linux • Android vo vývoji</div>
     <h1>Váš web.<br><span style="background: linear-gradient(135deg, var(--accent-yellow), #f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Pod vašou kontrolou.</span></h1>
-    <p>Linsoft Browser spája každodenné prehliadanie webu s užitočnými nástrojmi pre Windows a Debian Linux. Zdrojový kód Linsoftu je otvorený pod licenciou MIT.</p>
+    <p>Linsoft Browser spája každodenné prehliadanie webu s užitočnými nástrojmi pre Windows a Debian Linux. Natívna Android verzia je vo vývoji; jej zdrojový kód je otvorený pod licenciou MIT.</p>
 
     <div class="hero-buttons">
       <a href="#stiahnut" class="btn btn-primary">
@@ -899,7 +900,7 @@
       <div class="screenshots-heading">
         <p class="eyebrow">Prvé spustenie</p>
         <h2 id="install-title">Nainštalujte Linsoft Browser</h2>
-        <p>Oficiálne balíky pre Windows x64 a Debian/Ubuntu Linux amd64 sú v sekcii vydaní.</p>
+        <p>Oficiálne desktopové balíky pre Windows x64 a Debian/Ubuntu Linux amd64 sú v sekcii vydaní. Android zdrojový kód je dostupný nižšie; APK zatiaľ nie je pripravené na inštaláciu.</p>
       </div>
       <div class="guide-grid">
         <article class="guide-card">
@@ -1181,6 +1182,10 @@ npm start</code></pre>
       <div class="faq-content">Linsoft Browser ponúka inštalátor pre Windows 10/11 x64 a AppImage aj `.deb` balík pre Debian/Ubuntu amd64. Podrobný postup je v sekcii <a href="#instalacia">Inštalácia</a>.</div>
     </details>
     <details class="faq-item">
+      <summary>Je Android aplikácia už pripravená na stiahnutie?</summary>
+      <div class="faq-content">Android verzia je vo vývoji a jej zdrojový kód nájdete v <a href="https://github.com/Linsoft1/v2.0.1/tree/main/android" target="_blank" rel="noopener noreferrer">GitHub repozitári</a>. Inštalačný APK súbor zatiaľ nie je vydaný.</div>
+    </details>
+    <details class="faq-item">
       <summary>Ako overím stiahnutý inštalátor?</summary>
       <div class="faq-content">Porovnaj SHA-256 súčet súboru s hodnotou v sekcii <a href="#kontrolne-sucty">Kontrolné súčty</a>. Hash pomáha overiť úplnosť súboru, ale nenahrádza digitálny podpis ani dôveryhodný zdroj.</div>
     </details>
@@ -1208,8 +1213,8 @@ npm start</code></pre>
 
   <!-- SEKCIA NA STIAHNUTIE -->
   <section id="stiahnut" class="download-section reveal">
-    <h2 class="section-title">Stiahnuť Linsoft Browser</h2>
-    <p class="section-subtitle">Vyberte si verziu pre váš operačný systém a začnite objavovať web bez hraníc.</p>
+    <h2 class="section-title">Linsoft Browser pre vaše zariadenie</h2>
+    <p class="section-subtitle">Stiahnite desktopovú aplikáciu alebo si prezrite Android verziu vo vývoji.</p>
 
     <div class="download-grid">
       <!-- Windows -->
@@ -1229,6 +1234,12 @@ npm start</code></pre>
           <a href="https://github.com/Linsoft1/v2.0.1/releases/download/v2.1.2/Linsoft-Browser-Setup-2.1.2-amd64.AppImage" class="btn btn-primary">Stiahnuť AppImage inštalátor</a>
           <a href="https://github.com/Linsoft1/v2.0.1/releases/download/v2.1.2/Linsoft-Browser-2.1.2-amd64.deb" class="btn btn-secondary">Stiahnuť natívny .deb</a>
         </div>
+      </div>
+      <div class="download-card android" id="download-android">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48 19.44 6.3a.5.5 0 0 0-.87-.5l-1.86 3.22a8.9 8.9 0 0 0-9.42 0L5.43 5.8a.5.5 0 0 0-.87.5L6.4 9.48A8.01 8.01 0 0 0 3 16h18a8.01 8.01 0 0 0-3.4-6.52ZM8 13.25a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm8 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM4 17h16v1a2 2 0 0 1-2 2h-1v1.5a1 1 0 0 1-2 0V20h-6v1.5a1 1 0 0 1-2 0V20H6a2 2 0 0 1-2-2v-1Zm-2-1a1 1 0 0 1 2 0v3a1 1 0 0 1-2 0v-3Zm18 0a1 1 0 0 1 2 0v3a1 1 0 0 1-2 0v-3Z"/></svg>
+        <h3>Android</h3>
+        <p>Natívna mobilná verzia vo vývoji • APK zatiaľ nie je dostupné</p>
+        <a href="https://github.com/Linsoft1/v2.0.1/tree/main/android" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Android zdrojový kód ↗</a>
       </div>
     </div>
   </section>

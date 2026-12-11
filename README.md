@@ -77,6 +77,12 @@ npm install
 npm start
 ```
 
+## Android app
+
+The separate native Android app is in [`android/`](./android/). Open that folder in Android Studio, allow Gradle sync, then run the `app` configuration on a device/emulator or use **Build > Build App Bundle(s) / APK(s) > Build APK(s)**. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+The Android version uses the device's Android System WebView and currently includes web navigation/search, tabs, bookmarks, history, sharing and downloads. It is an initial mobile implementation, not a feature-for-feature port of the desktop Electron browser; desktop-only tools such as Tor, VPN and Linsoft app installation are not included.
+
 ## Build the Windows installer
 
 ```powershell

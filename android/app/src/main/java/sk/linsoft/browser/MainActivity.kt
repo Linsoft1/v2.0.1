@@ -1,0 +1,666 @@
+package sk.linsoft.browser
+
+import android.Manifest
+import android.app.Activity
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.text.InputType
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.webkit.CookieManager
+import android.webkit.DownloadListener
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONException
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private data class BrowserTab(
+        val webView: WebView,
+        var title: String = "Nová karta",
+        var url: String = HOME_URL,
+    )
+
+    private data class PendingDownload(
+        val url: String,
+        val userAgent: String,
+        val contentDisposition: String?,
+        val mimeType: String?,
+    )
+
+    private val tabs = mutableListOf<BrowserTab>()
+    private val history = mutableListOf<String>()
+    private val bookmarks = linkedMapOf<String, String>()
+
+    private lateinit var addressInput: EditText
+    private lateinit var webHost: FrameLayout
+    private lateinit var backButton: Button
+    private lateinit var forwardButton: Button
+    private lateinit var bookmarkButton: Button
+    private lateinit var tabsButton: Button
+    private var selectedTab = -1
+    private var pendingDownload: PendingDownload? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(17, 24, 39)
+        window.navigationBarColor = Color.rgb(17, 24, 39)
+        loadSavedLists()
+        createBrowserUi()
+
+        val savedUrls = savedInstanceState?.getStringArrayList(STATE_TABS)
+            ?: loadSavedSession()
+        if (savedUrls.isNullOrEmpty()) {
+            createTab(HOME_URL)
+        } else {
+            savedUrls.forEach { createTab(it) }
+            val savedSelection = savedInstanceState?.getInt(STATE_SELECTED)
+                ?: getSharedPreferences(PREFERENCES, MODE_PRIVATE).getInt(KEY_SELECTED, 0)
+            showTab(savedSelection.coerceIn(0, tabs.lastIndex))
+        }
+
+        intent?.dataString?.let { url ->
+            if (savedInstanceState == null) loadUrl(url)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { loadUrl(it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createBrowserUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(17, 24, 39))
+        }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                view.setPadding(
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight,
+                    insets.systemWindowInsetBottom,
+                )
+            }
+            WindowInsets.CONSUMED
+        }
+
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+        }
+        addressInput = EditText(this).apply {
+            hint = "Vyhľadať alebo zadať adresu"
+            singleLine = true
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(168, 178, 195))
+            setPadding(dp(14), 0, dp(10), 0)
+            background = roundedBackground(Color.rgb(37, 48, 66), dp(18))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setSelectAllOnFocus(true)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                    loadAddressFromInput()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        addressRow.addView(addressInput, LinearLayout.LayoutParams(0, dp(46), 1f))
+        val goButton = makeButton("Otvoriť", "Otvoriť adresu").apply {
+            setOnClickListener { loadAddressFromInput() }
+        }
+        addressRow.addView(goButton, LinearLayout.LayoutParams(dp(76), dp(46)).apply {
+            marginStart = dp(8)
+        })
+        root.addView(addressRow)
+
+        webHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.WHITE)
+        }
+        root.addView(webHost, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f,
+        ))
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        backButton = makeButton("‹", "Späť").apply {
+            setOnClickListener { currentWebView()?.let { if (it.canGoBack()) it.goBack() } }
+        }
+        forwardButton = makeButton("›", "Dopredu").apply {
+            setOnClickListener { currentWebView()?.let { if (it.canGoForward()) it.goForward() } }
+        }
+        val reloadButton = makeButton("↻", "Obnoviť").apply {
+            setOnClickListener { currentWebView()?.reload() }
+        }
+        val homeButton = makeButton("⌂", "Domov").apply {
+            setOnClickListener { loadUrl(HOME_URL) }
+        }
+        bookmarkButton = makeButton("☆", "Pridať záložku").apply {
+            setOnClickListener { toggleBookmark() }
+        }
+        tabsButton = makeButton("1", "Otvorené karty").apply {
+            setOnClickListener { showMenu(this) }
+        }
+        listOf(backButton, forwardButton, reloadButton, homeButton, bookmarkButton, tabsButton)
+            .forEach { button ->
+                toolbar.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }
+        root.addView(toolbar)
+        setContentView(root)
+    }
+
+    private fun makeButton(label: String, description: String): Button {
+        return Button(this).apply {
+            text = label
+            contentDescription = description
+            textSize = if (label.length == 1) 23f else 13f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(2), 0, dp(2), 0)
+            minWidth = 0
+            minHeight = 0
+            background = roundedBackground(Color.rgb(37, 48, 66), dp(12))
+        }
+    }
+
+    private fun roundedBackground(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
+    }
+
+    private fun createTab(initialUrl: String = HOME_URL) {
+        val webView = WebView(this)
+        configureWebView(webView)
+        val tab = BrowserTab(webView)
+        tabs.add(tab)
+        webHost.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        showTab(tabs.lastIndex)
+        webView.loadUrl(initialUrl)
+    }
+
+    private fun configureWebView(webView: WebView) {
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        webView.webChromeClient = WebChromeClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                return when (uri.scheme?.lowercase(Locale.ROOT)) {
+                    "http", "https" -> false
+                    "mailto", "tel", "sms", "geo" -> openExternalUri(uri)
+                    else -> {
+                        Toast.makeText(this@MainActivity, "Tento typ odkazu nie je podporovaný.", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                }
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                updateTabFromWebView(view, url, null)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                updateTabFromWebView(view, url, view.title)
+                addHistory(url)
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request.isForMainFrame) {
+                    Toast.makeText(this@MainActivity, "Stránku sa nepodarilo načítať.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            beginDownload(PendingDownload(url, userAgent, contentDisposition, mimeType))
+        })
+    }
+
+    private fun updateTabFromWebView(webView: WebView, url: String, title: String?) {
+        val index = tabs.indexOfFirst { it.webView === webView }
+        if (index < 0) return
+        tabs[index].url = url
+        if (!title.isNullOrBlank()) tabs[index].title = title
+        if (index == selectedTab) {
+            addressInput.setText(url)
+            updateToolbar()
+        }
+    }
+
+    private fun showTab(index: Int) {
+        if (index !in tabs.indices) return
+        selectedTab = index
+        tabs.forEachIndexed { tabIndex, tab ->
+            tab.webView.visibility = if (tabIndex == index) View.VISIBLE else View.GONE
+        }
+        addressInput.setText(tabs[index].url)
+        updateToolbar()
+    }
+
+    private fun updateToolbar() {
+        val tab = tabs.getOrNull(selectedTab)
+        backButton.isEnabled = tab?.webView?.canGoBack() == true
+        forwardButton.isEnabled = tab?.webView?.canGoForward() == true
+        backButton.alpha = if (backButton.isEnabled) 1f else 0.45f
+        forwardButton.alpha = if (forwardButton.isEnabled) 1f else 0.45f
+        tabsButton.text = tabs.size.toString()
+        tabsButton.contentDescription = "${tabs.size} kariet, otvoriť menu"
+        val bookmarked = tab?.url?.let { bookmarks.containsKey(it) } == true
+        bookmarkButton.text = if (bookmarked) "★" else "☆"
+        bookmarkButton.contentDescription = if (bookmarked) "Odstrániť záložku" else "Pridať záložku"
+    }
+
+    private fun currentWebView(): WebView? = tabs.getOrNull(selectedTab)?.webView
+
+    private fun loadAddressFromInput() {
+        val value = addressInput.text.toString().trim()
+        val target = resolveAddress(value)
+        if (target == null) {
+            Toast.makeText(this, "Zadaj platnú webovú adresu alebo vyhľadávanie.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        loadUrl(target)
+    }
+
+    private fun resolveAddress(value: String): String? {
+        if (value.isBlank()) return null
+        val lower = value.lowercase(Locale.ROOT)
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return value.takeIf { Uri.parse(it).host != null }
+        }
+        if (value.contains("://")) return null
+        if (value.any { it.isWhitespace() } ||
+            (!value.contains('.') && !value.startsWith("localhost", ignoreCase = true))
+        ) {
+            return "https://www.google.com/search?q=${Uri.encode(value)}"
+        }
+        val candidate = "https://$value"
+        return candidate.takeIf { Uri.parse(it).host != null }
+    }
+
+    private fun loadUrl(url: String) {
+        val target = resolveAddress(url) ?: return
+        if (selectedTab !in tabs.indices) {
+            createTab(target)
+        } else {
+            addressInput.setText(target)
+            tabs[selectedTab].webView.loadUrl(target)
+        }
+    }
+
+    private fun openExternalUri(uri: Uri): Boolean {
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+            true
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "V zariadení nie je aplikácia pre tento odkaz.", Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+
+    private fun toggleBookmark() {
+        val tab = tabs.getOrNull(selectedTab) ?: return
+        if (!tab.url.startsWith("http://") && !tab.url.startsWith("https://")) {
+            Toast.makeText(this, "Túto stránku nemožno uložiť medzi záložky.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (bookmarks.remove(tab.url) == null) bookmarks[tab.url] = tab.title
+        saveBookmarks()
+        updateToolbar()
+        Toast.makeText(
+            this,
+            if (bookmarks.containsKey(tab.url)) "Záložka uložená." else "Záložka odstránená.",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun addHistory(url: String) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        history.remove(url)
+        history.add(0, url)
+        while (history.size > MAX_HISTORY) history.removeAt(history.lastIndex)
+        saveHistory()
+    }
+
+    private fun showTabs() {
+        if (tabs.isEmpty()) return
+        val labels = tabs.mapIndexed { index, tab ->
+            val title = tab.title.ifBlank { "Nová karta" }
+            "${if (index == selectedTab) "● " else ""}$title\n${tab.url}"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Otvorené karty (${tabs.size})")
+            .setItems(labels) { _, index -> showTab(index) }
+            .setPositiveButton("Nová karta") { _, _ -> createTab() }
+            .setNeutralButton("Zavrieť aktuálnu") { _, _ -> closeCurrentTab() }
+            .setNegativeButton("Zavrieť", null)
+            .show()
+    }
+
+    private fun showMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, MENU_NEW_TAB, 0, "Nová karta")
+        popup.menu.add(0, MENU_TABS, 1, "Otvorené karty (${tabs.size})")
+        popup.menu.add(0, MENU_BOOKMARKS, 2, "Záložky")
+        popup.menu.add(0, MENU_HISTORY, 3, "História")
+        popup.menu.add(0, MENU_SHARE, 4, "Zdieľať stránku")
+        popup.menu.add(0, MENU_CLEAR_HISTORY, 5, "Vymazať históriu")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_NEW_TAB -> createTab()
+                MENU_TABS -> showTabs()
+                MENU_BOOKMARKS -> showBookmarks()
+                MENU_HISTORY -> showHistory()
+                MENU_SHARE -> shareCurrentPage()
+                MENU_CLEAR_HISTORY -> confirmClearHistory()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showBookmarks() {
+        if (bookmarks.isEmpty()) {
+            Toast.makeText(this, "Zatiaľ nemáš uložené žiadne záložky.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entries = bookmarks.toList()
+        val labels = entries.map { (url, title) -> "${title.ifBlank { url }}\n$url" }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Záložky")
+            .setItems(labels) { _, index -> loadUrl(entries[index].first) }
+            .setNegativeButton("Zavrieť", null)
+            .show()
+    }
+
+    private fun showHistory() {
+        if (history.isEmpty()) {
+            Toast.makeText(this, "História je prázdna.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entries = history.toList()
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, entries)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("História")
+            .setAdapter(adapter) { _, index -> loadUrl(entries[index]) }
+            .setNegativeButton("Zavrieť", null)
+            .show()
+    }
+
+    private fun confirmClearHistory() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Vymazať históriu?")
+            .setMessage("Týmto sa odstráni história uložená v Linsoft Browseri.")
+            .setNegativeButton("Zrušiť", null)
+            .setPositiveButton("Vymazať") { _, _ ->
+                history.clear()
+                tabs.forEach { it.webView.clearHistory() }
+                saveHistory()
+                Toast.makeText(this, "História bola vymazaná.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun shareCurrentPage() {
+        val tab = tabs.getOrNull(selectedTab) ?: return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, tab.url)
+        }
+        startActivity(Intent.createChooser(intent, "Zdieľať stránku"))
+    }
+
+    private fun beginDownload(download: PendingDownload) {
+        if (!download.url.startsWith("http://") && !download.url.startsWith("https://")) {
+            Toast.makeText(this, "Sťahovanie z tohto odkazu nie je podporované.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownload = download
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQUEST_STORAGE)
+            return
+        }
+        enqueueDownload(download)
+    }
+
+    private fun enqueueDownload(download: PendingDownload) {
+        val fileName = android.webkit.URLUtil.guessFileName(
+            download.url,
+            download.contentDisposition,
+            download.mimeType,
+        ).replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val request = DownloadManager.Request(Uri.parse(download.url))
+            .setTitle(fileName)
+            .setDescription(Uri.parse(download.url).host ?: "Linsoft Browser")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        if (download.userAgent.isNotBlank()) request.addRequestHeader("User-Agent", download.userAgent)
+        CookieManager.getInstance().getCookie(download.url)?.let { request.addRequestHeader("Cookie", it) }
+        try {
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this, "Sťahovanie bolo spustené.", Toast.LENGTH_SHORT).show()
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Download permission denied", error)
+            Toast.makeText(this, "Súbor sa nepodarilo uložiť. Skontroluj povolenia.", Toast.LENGTH_LONG).show()
+        } catch (error: IllegalArgumentException) {
+            Log.e(TAG, "Invalid download request", error)
+            Toast.makeText(this, "Súbor sa nepodarilo stiahnuť.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_STORAGE) return
+        val download = pendingDownload
+        pendingDownload = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && download != null) {
+            enqueueDownload(download)
+        } else {
+            Toast.makeText(this, "Bez povolenia sa súbor nedá uložiť do priečinka Stiahnuté.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun loadSavedLists() {
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        history.addAll(readStringArray(preferences.getString(KEY_HISTORY, null)))
+        val savedBookmarks = preferences.getString(KEY_BOOKMARKS, null) ?: return
+        try {
+            val array = JSONArray(savedBookmarks)
+            for (index in 0 until array.length()) {
+                val entry = array.getJSONObject(index)
+                val url = entry.optString("url")
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    bookmarks[url] = entry.optString("title", url)
+                }
+            }
+        } catch (error: JSONException) {
+            Log.w(TAG, "Ignoring invalid saved bookmarks", error)
+        }
+    }
+
+    private fun readStringArray(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        } catch (error: JSONException) {
+            Log.w(TAG, "Ignoring invalid saved browser data", error)
+            emptyList()
+        }
+    }
+
+    private fun loadSavedSession(): ArrayList<String> {
+        val saved = readStringArray(getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_TABS, null))
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+        return ArrayList(saved.ifEmpty { listOf(HOME_URL) })
+    }
+
+    private fun saveHistory() {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_HISTORY, JSONArray(history).toString())
+            .apply()
+    }
+
+    private fun saveBookmarks() {
+        val array = JSONArray()
+        bookmarks.forEach { (url, title) ->
+            array.put(org.json.JSONObject().put("url", url).put("title", title))
+        }
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_BOOKMARKS, array.toString())
+            .apply()
+    }
+
+    private fun saveSession() {
+        val array = JSONArray()
+        tabs.forEach { array.put(it.url) }
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_TABS, array.toString())
+            .putInt(KEY_SELECTED, selectedTab.coerceAtLeast(0))
+            .apply()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putStringArrayList(STATE_TABS, ArrayList(tabs.map { it.url }))
+        outState.putInt(STATE_SELECTED, selectedTab.coerceAtLeast(0))
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onPause() {
+        currentWebView()?.onPause()
+        saveSession()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        currentWebView()?.onResume()
+    }
+
+    override fun onBackPressed() {
+        val webView = currentWebView()
+        if (webView?.canGoBack() == true) {
+            webView.goBack()
+        } else if (tabs.size > 1) {
+            closeCurrentTab()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    private fun closeCurrentTab() {
+        if (selectedTab !in tabs.indices) return
+        val closingIndex = selectedTab
+        val closing = tabs.removeAt(closingIndex)
+        webHost.removeView(closing.webView)
+        closing.webView.stopLoading()
+        closing.webView.destroy()
+        if (tabs.isEmpty()) {
+            selectedTab = -1
+            createTab()
+        } else {
+            showTab((closingIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    override fun onDestroy() {
+        tabs.forEach { tab ->
+            tab.webView.stopLoading()
+            tab.webView.destroy()
+        }
+        tabs.clear()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "LinsoftBrowser"
+        private const val HOME_URL = "https://www.google.com/"
+        private const val PREFERENCES = "linsoft_browser"
+        private const val KEY_HISTORY = "history"
+        private const val KEY_BOOKMARKS = "bookmarks"
+        private const val KEY_TABS = "tabs"
+        private const val KEY_SELECTED = "selected_tab"
+        private const val STATE_TABS = "state_tabs"
+        private const val STATE_SELECTED = "state_selected"
+        private const val REQUEST_STORAGE = 4102
+        private const val MAX_HISTORY = 100
+        private const val MENU_NEW_TAB = 1
+        private const val MENU_TABS = 2
+        private const val MENU_BOOKMARKS = 3
+        private const val MENU_HISTORY = 4
+        private const val MENU_SHARE = 5
+        private const val MENU_CLEAR_HISTORY = 6
+    }
+}
